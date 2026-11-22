@@ -1,5 +1,25 @@
 import type {TopLevelSchema} from '@/schema/jsonSchemaType';
 
+/**
+ * Pattern for panel types contributed by extensions: 'ext:<extensionId>/<panelId>'.
+ */
+const EXTENSION_PANEL_TYPE_PATTERN = 'ext:[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*';
+
+/**
+ * Schema for a panel type name. A fixed enum would reject panels registered by extensions,
+ * so the given names are offered as examples (shown as an editable dropdown in the GUI editor)
+ * and the pattern accepts these names as well as extension panel types.
+ *
+ * @param panelTypes the allowed panel type names
+ */
+function panelTypeNameSchema(panelTypes: string[]) {
+  return {
+    type: 'string' as const,
+    examples: panelTypes,
+    pattern: `^(${panelTypes.join('|')}|${EXTENSION_PANEL_TYPE_PATTERN})$`,
+  };
+}
+
 export const SETTINGS_SCHEMA: TopLevelSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   title: 'Settings',
@@ -451,19 +471,16 @@ export const SETTINGS_SCHEMA: TopLevelSchema = {
           title: 'Hide Panels',
           description:
             'Panels that should be hidden in the editor and not shown to the user. By default, this section contains debugging and experimental panels.',
-          items: {
-            type: 'string',
-            enum: [
-              'aiPrompts',
-              'debug',
-              'test',
-              'schemaDiagram',
-              'guiEditor',
-              'textEditor',
-              'tableView',
-              'documentation',
-            ],
-          },
+          items: panelTypeNameSchema([
+            'aiPrompts',
+            'debug',
+            'test',
+            'schemaDiagram',
+            'guiEditor',
+            'textEditor',
+            'tableView',
+            'documentation',
+          ]),
         },
       },
     },
@@ -856,15 +873,14 @@ export const SETTINGS_SCHEMA: TopLevelSchema = {
         description: 'Panel type and tool mode.',
         properties: {
           panelType: {
-            type: 'string',
-            enum: [
+            ...panelTypeNameSchema([
               'guiEditor',
               'textEditor',
               'schemaDiagram',
               'aiPrompts',
               'tableView',
               'documentation',
-            ],
+            ]),
             title: 'Panel Type',
             description: 'Type of panel to display.',
           },
