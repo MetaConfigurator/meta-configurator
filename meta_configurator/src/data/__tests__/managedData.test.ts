@@ -107,6 +107,34 @@ describe('ManagedData', () => {
     expect(arrayData.data.value).toEqual(['b']);
   });
 
+  it('should set data at keys containing dots or brackets without splitting them', () => {
+    // keys like these occur in real documents (URLs, JSON-LD terms, dotted config keys)
+    dataLink.setDataAt(['nested', 'a.b'], 1);
+    dataLink.setDataAt(['nested', 'x[0]'], 2);
+    dataLink.setDataAt(['https://example.org/term'], 3);
+
+    expect(dataLink.data.value.nested['a.b']).toEqual(1);
+    expect(dataLink.data.value.nested['x[0]']).toEqual(2);
+    expect(dataLink.data.value['https://example.org/term']).toEqual(3);
+    // nothing may be written to the wrongly split locations
+    expect(dataLink.data.value.nested.a).toBeUndefined();
+    expect(dataLink.data.value.nested.x).toBeUndefined();
+    expect(dataLink.data.value.https).toBeUndefined();
+  });
+
+  it('should not remove nested data when removing a non-existing dotted key', () => {
+    const nestedData = new ManagedData(
+      shallowRef({a: {b: 2}, x: [3]}),
+      SessionMode.DataEditor
+    );
+
+    // the keys 'a.b' and 'x[0]' do not exist, so nothing may be removed
+    nestedData.removeDataAt(['a.b']);
+    nestedData.removeDataAt(['x[0]']);
+
+    expect(nestedData.data.value).toEqual({a: {b: 2}, x: [3]});
+  });
+
   it('should update the unparsedData when the shallowRef is updated externally', () => {
     // force calculation of unparsedData once (computed properties are lazy)
     expect(dataLink.unparsedData.value).toEqual(`{"test":"value","nested":{"test":"value"}}`);

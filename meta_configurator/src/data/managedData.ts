@@ -3,7 +3,6 @@ import {computed, ref, triggerRef} from 'vue';
 import {useDataConverter} from '@/dataformats/formatRegistry';
 import type {Path} from '@/utility/path';
 import {dataAt} from '@/utility/resolveDataAtPath';
-import {pathToString} from '@/utility/pathUtils';
 import _ from 'lodash';
 import {useDebouncedRefHistory} from '@vueuse/core';
 import type {UndoManager} from '@/data/undoManager';
@@ -101,7 +100,9 @@ export class ManagedData {
     }
 
     this.updateData(data => {
-      _.set(data, pathToString(path), value);
+      // pass the path as an array: a joined string path like 'a.b' would be split by lodash,
+      // so keys containing '.' or '[' (e.g. URLs, JSON-LD terms) would be written elsewhere
+      _.set(data, path, value);
     });
   }
 
@@ -127,7 +128,8 @@ export class ManagedData {
         parentData.splice(indexToRemove, 1);
         return true;
       }
-      return _.unset(data, pathToString(path));
+      // array path for the same reason as in setDataAt
+      return _.unset(data, path);
     });
   }
 
