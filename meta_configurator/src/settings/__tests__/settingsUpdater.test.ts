@@ -284,6 +284,34 @@ describe('test settings updater', () => {
     });
   });
 
+  it('keeps extension panels in the layout, even if the extension is not installed', () => {
+    const userFile = structuredClone(userSettings);
+    const defaultsFile = structuredClone(defaultSettings);
+
+    userFile.panels.settings = [{panelType: 'textEditor', mode: 'settings', size: 50}];
+    userFile.panels.dataEditor.push({
+      panelType: 'ext:molecule-viewer/viewer',
+      mode: 'dataEditor',
+      size: 50,
+    });
+    const expectedPanels = structuredClone(userFile.panels);
+
+    fixPanels(userFile, defaultsFile);
+
+    expect(userFile.panels).toEqual(expectedPanels);
+  });
+
+  it('still resets the layout for malformed extension panel types', () => {
+    const userFile = structuredClone(userSettings);
+    const defaultsFile = structuredClone(defaultSettings);
+    userFile.panels.settings = [{panelType: 'textEditor', mode: 'settings', size: 50}];
+    userFile.panels.dataEditor.push({panelType: 'ext:Bad Name', mode: 'dataEditor', size: 50});
+
+    fixPanels(userFile, defaultsFile);
+
+    expect(userFile.panels).toEqual(defaultsFile.panels);
+  });
+
   it('resets existing 1.0.4 AI settings to the 1.0.7 Uni Stuttgart relay preset', () => {
     const userFile = {
       settingsVersion: '1.0.4',

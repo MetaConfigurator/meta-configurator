@@ -1,9 +1,5 @@
 import type {TopLevelSchema} from '@/schema/jsonSchemaType';
-
-/**
- * Pattern for panel types contributed by extensions: 'ext:<extensionId>/<panelId>'.
- */
-const EXTENSION_PANEL_TYPE_PATTERN = 'ext:[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*';
+import {EXTENSION_PANEL_TYPE_PATTERN} from '@/extensions/extensionPanelType';
 
 /**
  * Schema for a panel type name. A fixed enum would reject panels registered by extensions,

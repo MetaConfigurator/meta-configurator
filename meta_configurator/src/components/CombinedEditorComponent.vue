@@ -25,6 +25,7 @@ import type {SettingsInterfacePanels} from '@/settings/settingsTypes';
 import {SETTINGS_DATA_DEFAULT} from '@/settings/defaultSettingsData';
 import {updateSettingsWithDefaults} from '@/settings/settingsUpdater';
 import {panelTypeRegistry} from '@/components/panels/panelTypeRegistry';
+import {buildPanelProps} from '@/components/panels/panelProps';
 
 const props = defineProps<{
   sessionMode: SessionMode;
@@ -59,8 +60,10 @@ watchImmediate(settings, currentSettings => {
 
 const panels = computed(() => {
   return panelsDefinition.value[props.sessionMode].map(panel => {
+    const component = panelTypeRegistry.getPanelTypeDefinition(panel.panelType).getComponent();
     return {
-      component: panelTypeRegistry.getPanelTypeDefinition(panel.panelType).getComponent(),
+      component: component,
+      componentProps: buildPanelProps(component, panel.mode, panel.panelType),
       sessionMode: panel.mode,
       size: panel.size,
     };
@@ -178,7 +181,7 @@ onUnmounted(() => {
             :min-size="10"
             :size="panel.size"
             :resizable="true">
-            <component :is="panel.component" :sessionMode="panel.sessionMode" />
+            <component :is="panel.component" v-bind="panel.componentProps" />
           </SplitterPanel>
         </Splitter>
       </div>

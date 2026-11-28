@@ -11,6 +11,7 @@ import {
 } from '@/schema/schemaReadingUtils';
 import {ValidationService} from '@/schema/validationService';
 import {SETTINGS_DATA_DEFAULT} from '@/settings/defaultSettingsData';
+import {isExtensionPanelType} from '@/extensions/extensionPanelType';
 
 function isPlainObject(value: unknown) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -86,6 +87,15 @@ function overwriteSettingsValues(userFile: any, replaceFile: any) {
   }
 }
 
+function isKnownPanelType(panelType: string | undefined): boolean {
+  if (!panelType) {
+    return false;
+  }
+  return (
+    isExtensionPanelType(panelType) || panelTypeRegistry.getPanelTypeNames().includes(panelType)
+  );
+}
+
 export function fixPanels(userData: SettingsInterfaceRoot, defaultData: SettingsInterfaceRoot) {
   let panelsAreMessedUp = false;
 
@@ -93,7 +103,7 @@ export function fixPanels(userData: SettingsInterfaceRoot, defaultData: Settings
   for (const mode of Object.values(SessionMode)) {
     const modePanels: SettingsInterfacePanel[] = userPanels[mode];
     for (const panel of modePanels) {
-      if (!panel.panelType || !panelTypeRegistry.getPanelTypeNames().includes(panel.panelType)) {
+      if (!isKnownPanelType(panel.panelType)) {
         panelsAreMessedUp = true;
       }
       if (!panel.mode || !Object.values(SessionMode).includes(panel.mode)) {
