@@ -5,7 +5,7 @@
 export class FakeStorage implements Storage {
   private readonly items = new Map<string, string>();
 
-  constructor(private readonly failOnWrite = false) {}
+  constructor(public failOnWrite = false) {}
 
   get length(): number {
     return this.items.size;

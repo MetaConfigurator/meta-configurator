@@ -133,3 +133,46 @@ describe('validateManifest', () => {
     ]);
   });
 });
+
+describe('validateManifest: extension settings', () => {
+  it('accepts boolean, number and string settings, also with enum', () => {
+    const manifest = validManifest();
+    manifest.settings = {
+      setting_a: {type: 'boolean', default: true, description: 'Show hydrogens'},
+      zoom: {type: 'number', default: 1.5},
+      style: {type: 'string', default: 'balls', enum: ['balls', 'sticks']},
+    };
+    expect(errorsOf(manifest)).toEqual([]);
+  });
+
+  it('rejects invalid setting names, unknown types and unknown fields', () => {
+    const manifest = validManifest();
+    manifest.settings = {
+      '1bad': {type: 'boolean', default: true},
+      size: {type: 'colour', default: 1, unit: 'px'},
+      noDefault: {type: 'boolean'},
+    };
+    expect(errorsOf(manifest)).toEqual([
+      'settings: invalid name "1bad". A setting name starts with a letter and contains only letters, digits and _.',
+      'settings.size: unknown field "unit"',
+      'settings.size.type: must be one of boolean, number, string',
+      'settings.noDefault: missing required field "default"',
+    ]);
+  });
+
+  it('rejects a default value that does not fit the type or the enum', () => {
+    const manifest = validManifest();
+    manifest.settings = {
+      flag: {type: 'boolean', default: 'yes'},
+      zoom: {type: 'number', default: '2'},
+      style: {type: 'string', default: 'cartoon', enum: ['balls', 'sticks']},
+      level: {type: 'number', default: 1, enum: ['1', '2']},
+    };
+    expect(errorsOf(manifest)).toEqual([
+      'settings.flag.default: must be of type boolean',
+      'settings.zoom.default: must be of type number',
+      'settings.style.default: must be one of balls, sticks',
+      'settings.level.enum: is only allowed for settings of type string',
+    ]);
+  });
+});

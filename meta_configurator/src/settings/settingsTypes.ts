@@ -19,7 +19,11 @@ export interface SettingsInterfaceRoot {
   rdf: SettingsInterfaceRdf;
   aiIntegration: SettingsInterfaceAiIntegraton;
   schemaSelectionLists: SettingsInterfaceSchemaSelectionList[];
+  extensions: SettingsInterfaceExtensions;
 }
+
+// Settings of the installed extensions: extension id -> setting name -> value
+export type SettingsInterfaceExtensions = Record<string, Record<string, boolean | number | string>>;
 
 export interface SettingsInterfacePerformance {
   maxDocumentSizeForValidation: number; // in bytes

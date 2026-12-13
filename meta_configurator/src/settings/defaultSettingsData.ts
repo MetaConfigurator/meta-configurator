@@ -2,7 +2,7 @@
  * The default settings data.
  */
 export const SETTINGS_DATA_DEFAULT = {
-  settingsVersion: '1.0.7',
+  settingsVersion: '1.0.8',
   latestNewsHash: 0,
   dataFormat: 'json',
   toolbarTitle: 'MetaConfigurator',
@@ -160,4 +160,6 @@ export const SETTINGS_DATA_DEFAULT = {
         'https://github.com/MetaConfigurator/meta-configurator/blob/main/documentation_user/examples/schema_selection_list/preCICESchemas.json',
     },
   ],
+  // settings of the installed extensions, by extension id (filled on install)
+  extensions: {},
 };

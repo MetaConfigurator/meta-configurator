@@ -360,7 +360,7 @@ describe('test settings updater', () => {
 
     updateSettingsWithDefaults(userFile, defaultsFile);
 
-    expect(userFile.settingsVersion).toBe('1.0.7');
+    expect(userFile.settingsVersion).toBe('1.0.8');
     expect(userFile.backend).toEqual({
       snapshotSharingUrl: 'https://metaconfigurator.informatik.uni-stuttgart.de',
       schemaConverterUrl: 'https://metaconfigurator.informatik.uni-stuttgart.de/schema-converter',
@@ -415,14 +415,14 @@ describe('test settings updater', () => {
 
     updateSettingsWithDefaults(userFile, defaultsFile);
 
-    expect(userFile.settingsVersion).toBe('1.0.7');
+    expect(userFile.settingsVersion).toBe('1.0.8');
     expect(userFile.aiIntegration.backend).toEqual({
       endpoint: 'https://api.openai.com/v1/',
     });
     expect(userFile.aiIntegration.model).toBe('gpt-4o-mini');
   });
 
-  it('resets customized 1.0.3 AI settings while bumping to 1.0.7', () => {
+  it('resets customized 1.0.3 AI settings while bumping to 1.0.8', () => {
     const userFile = {
       settingsVersion: '1.0.3',
       panels: {
@@ -462,7 +462,7 @@ describe('test settings updater', () => {
 
     updateSettingsWithDefaults(userFile, defaultsFile);
 
-    expect(userFile.settingsVersion).toBe('1.0.7');
+    expect(userFile.settingsVersion).toBe('1.0.8');
     expect(userFile.aiIntegration).toEqual({
       model: 'alias-fast',
       max_tokens: 5000,
@@ -474,13 +474,13 @@ describe('test settings updater', () => {
     });
   });
 
-  it('adds the new format processing URL while bumping from 1.0.5 to 1.0.7', () => {
+  it('adds the new format processing URL while bumping from 1.0.5 to 1.0.8', () => {
     const userFile = createSettingsMigrationFixture('1.0.5', PREVIOUS_BACKEND_SETTINGS);
     const defaultsFile = createSettingsMigrationFixture('1.0.7', CURRENT_BACKEND_SETTINGS);
 
     updateSettingsWithDefaults(userFile, defaultsFile);
 
-    expect(userFile.settingsVersion).toBe('1.0.7');
+    expect(userFile.settingsVersion).toBe('1.0.8');
     expect(userFile.backend).toEqual(CURRENT_BACKEND_SETTINGS);
   });
 
@@ -492,7 +492,28 @@ describe('test settings updater', () => {
 
     updateSettingsWithDefaults(userFile, structuredClone(SETTINGS_DATA_DEFAULT));
 
-    expect(userFile.settingsVersion).toBe('1.0.7');
+    expect(userFile.settingsVersion).toBe('1.0.8');
     expect(userFile.performance.maxSchemaSizeForDataSynchronization).toBe(1024000);
+  });
+
+  it('adds empty extension settings when migrating from 1.0.7 to 1.0.8', () => {
+    const userFile: any = structuredClone(SETTINGS_DATA_DEFAULT);
+    userFile.settingsVersion = '1.0.7';
+    delete userFile.extensions;
+
+    updateSettingsWithDefaults(userFile, structuredClone(SETTINGS_DATA_DEFAULT));
+
+    expect(userFile.settingsVersion).toBe('1.0.8');
+    expect(userFile.extensions).toEqual({});
+  });
+
+  it('keeps existing extension settings when migrating to 1.0.8', () => {
+    const userFile: any = structuredClone(SETTINGS_DATA_DEFAULT);
+    userFile.settingsVersion = '1.0.7';
+    userFile.extensions = {molecule_extension: {setting_a: true}};
+
+    updateSettingsWithDefaults(userFile, structuredClone(SETTINGS_DATA_DEFAULT));
+
+    expect(userFile.extensions).toEqual({molecule_extension: {setting_a: true}});
   });
 });

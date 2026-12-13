@@ -2,7 +2,11 @@ import {EXTENSION_ID_PATTERN} from '@/extensions/extensionPanelType';
 import {
   EXTENSION_PANEL_MODES,
   EXTENSION_PERMISSIONS,
+  EXTENSION_SETTING_TYPES,
 } from '@/extensions/manifest/extensionManifest';
+
+// Allowed form of a setting name: starts with a letter, then letters, digits or '_'
+export const EXTENSION_SETTING_NAME_PATTERN = '^[a-zA-Z][a-zA-Z0-9_]*$';
 
 
 //  JSON Schema of the extension manifest (manifest.json)
@@ -103,6 +107,43 @@ export const EXTENSION_MANIFEST_SCHEMA = {
               type: 'string',
               enum: [...EXTENSION_PANEL_MODES],
             },
+          },
+        },
+      },
+    },
+    settings: {
+      type: 'object',
+      description: 'Settings the user can change in the Settings editor, by setting name.',
+      propertyNames: {
+        description: 'A setting name starts with a letter and contains only letters, digits and _.',
+        pattern: EXTENSION_SETTING_NAME_PATTERN,
+        maxLength: 64,
+      },
+      additionalProperties: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['type', 'default'],
+        properties: {
+          type: {
+            type: 'string',
+            description: 'Type of the setting.',
+            enum: [...EXTENSION_SETTING_TYPES],
+          },
+          default: {
+            // its type is checked against "type" in validateManifest.ts
+            description: 'Value used on install and on reset. Must have the declared type.',
+          },
+          description: {
+            type: 'string',
+            description: 'Explanation shown in the Settings editor.',
+            maxLength: 500,
+          },
+          enum: {
+            type: 'array',
+            description: 'Allowed values, only for settings of type string.',
+            minItems: 1,
+            uniqueItems: true,
+            items: {type: 'string'},
           },
         },
       },

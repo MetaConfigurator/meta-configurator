@@ -207,6 +207,14 @@ function migrateSettingsVersion(userSettings: any) {
     // migrate from 1.0.6 to 1.0.7
     userSettings.settingsVersion = '1.0.7';
   }
+
+  if (userSettings.settingsVersion === '1.0.7') {
+    // migrate from 1.0.7 to 1.0.8: settings of extensions
+    if (!isPlainObject(userSettings.extensions)) {
+      userSettings.extensions = {};
+    }
+    userSettings.settingsVersion = '1.0.8';
+  }
 }
 
 export function adaptComplexitySettingsToLoadedSchema(userSettings: any, schema: TopLevelSchema) {

@@ -3,71 +3,63 @@ import {
   INSTALLED_EXTENSIONS_STORAGE_KEY,
   loadInstalledExtensions,
   saveInstalledExtensions,
+  updateInstalledExtensions,
   type InstalledExtension,
 } from '@/extensions/storage/installedExtensions';
 import {FakeStorage} from './fakeStorage';
 
-function installed(id: string, source: InstalledExtension['source']): InstalledExtension {
+function installed(id: string): InstalledExtension {
   return {
+    manifestUrl: `https://example.org/${id}/manifest.json`,
     manifest: {
       id,
       name: id,
       version: '1.0.0',
       engines: {metaConfiguratorApi: '^0.1.0', vue: '^3.5.0'},
       main: 'index.js',
-      permissions: ['data:read'],
+      permissions: ['data:read', 'storage'],
       panels: [{id: 'main', label: id, icon: 'pi pi-box', modes: ['dataEditor']}],
     },
-    source,
     enabled: true,
-    installedAt: '2026-12-02T10:00:00.000Z',
+    installedAt: '2026-12-10T10:00:00.000Z',
+    storage: {},
   };
 }
 
-const urlExtension = installed('molecule-viewer', {
-  kind: 'url',
-  manifestUrl: 'https://example.org/molecule-viewer/manifest.json',
-});
-const fileExtension = installed('precice-topology', {
-  kind: 'file',
-  fileName: 'precice-topology.mcext.json',
-});
+const molecule = installed('molecule_extension');
+const topology = installed('precice-topology');
 
-describe('installed extension list', () => {
+describe('installed extensions', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('returns an empty list when nothing is stored', () => {
-    expect(loadInstalledExtensions(new FakeStorage())).toEqual([]);
+  it('returns {} when nothing is stored', () => {
+    expect(loadInstalledExtensions(new FakeStorage())).toEqual({});
   });
 
-  it('saves and loads the list unchanged', () => {
+  it('saves and loads the extensions unchanged', () => {
     const storage = new FakeStorage();
-    expect(saveInstalledExtensions([urlExtension, fileExtension], storage)).toBe(true);
-    expect(loadInstalledExtensions(storage)).toEqual([urlExtension, fileExtension]);
+    const extensions = {molecule_extension: molecule, 'precice-topology': topology};
+    expect(saveInstalledExtensions(extensions, storage)).toBe(true);
+    expect(loadInstalledExtensions(storage)).toEqual(extensions);
   });
 
-  it('stores the list with a format version, so the format can be migrated later', () => {
+  it('stores a plain map by extension id under the key "extensions"', () => {
     const storage = new FakeStorage();
-    saveInstalledExtensions([urlExtension], storage);
+    saveInstalledExtensions({molecule_extension: molecule}, storage);
     const stored = JSON.parse(storage.getItem(INSTALLED_EXTENSIONS_STORAGE_KEY)!);
-    expect(stored.formatVersion).toBe(1);
-    expect(stored.extensions).toHaveLength(1);
+    expect(INSTALLED_EXTENSIONS_STORAGE_KEY).toBe('extensions');
+    expect(Object.keys(stored)).toEqual(['molecule_extension']);
+    expect(stored.molecule_extension).toEqual(molecule);
   });
 
-  it('does not store any extension code in localStorage', () => {
-    const storage = new FakeStorage();
-    saveInstalledExtensions([fileExtension], storage);
-    expect(storage.getItem(INSTALLED_EXTENSIONS_STORAGE_KEY)).not.toContain('"code"');
-  });
-
-  it('returns an empty list for broken JSON or an unknown format', () => {
+  it('returns {} for broken JSON or a stored value that is not an object', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    for (const raw of ['{broken', '[]', '{"formatVersion": 99, "extensions": []}', 'null']) {
+    for (const raw of ['{broken', '[]', 'null', '"text"']) {
       const storage = new FakeStorage();
       storage.setItem(INSTALLED_EXTENSIONS_STORAGE_KEY, raw);
-      expect(loadInstalledExtensions(storage), raw).toEqual([]);
+      expect(loadInstalledExtensions(storage), raw).toEqual({});
     }
   });
 
@@ -77,41 +69,58 @@ describe('installed extension list', () => {
     storage.setItem(
       INSTALLED_EXTENSIONS_STORAGE_KEY,
       JSON.stringify({
-        formatVersion: 1,
-        extensions: [
-          urlExtension,
-          {...fileExtension, enabled: 'yes'},
-          {...fileExtension, source: {kind: 'ftp', url: 'ftp://x'}},
-          {...fileExtension, manifest: null},
-          'not an object',
-        ],
+        molecule_extension: molecule,
+        'wrong-key': topology, // key does not match manifest.id
+        'not-enabled': {...installed('not-enabled'), enabled: 'yes'},
+        'no-url': {...installed('no-url'), manifestUrl: undefined},
+        'no-manifest': {...installed('no-manifest'), manifest: null},
+        'Bad Id': installed('Bad Id'),
+        text: 'not an object',
       })
     );
-    expect(loadInstalledExtensions(storage)).toEqual([urlExtension]);
+    expect(loadInstalledExtensions(storage)).toEqual({molecule_extension: molecule});
   });
 
-  it('keeps only the first entry if an extension id appears twice', () => {
+  it('keeps an entry whose data is broken, with empty data', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const storage = new FakeStorage();
-    const duplicate = {...urlExtension, enabled: false};
     storage.setItem(
       INSTALLED_EXTENSIONS_STORAGE_KEY,
-      JSON.stringify({formatVersion: 1, extensions: [urlExtension, duplicate]})
+      JSON.stringify({molecule_extension: {...molecule, storage: 'broken'}})
     );
-    expect(loadInstalledExtensions(storage)).toEqual([urlExtension]);
+    expect(loadInstalledExtensions(storage).molecule_extension!.storage).toEqual({});
+  });
+
+  it('updateInstalledExtensions reads the current state before changing it', () => {
+    const storage = new FakeStorage();
+    saveInstalledExtensions({molecule_extension: molecule}, storage);
+    // something else (e.g. api.storage) changes the stored data in the meantime
+    const changed = {...molecule, storage: {lastSmiles: 'CCO'}};
+    saveInstalledExtensions({molecule_extension: changed}, storage);
+
+    updateInstalledExtensions(extensions => {
+      extensions.molecule_extension!.enabled = false;
+    }, storage);
+
+    expect(loadInstalledExtensions(storage).molecule_extension).toEqual({
+      ...changed,
+      enabled: false,
+    });
   });
 
   it('reports a failed save instead of throwing', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(saveInstalledExtensions([urlExtension], new FakeStorage(true))).toBe(false);
-    expect(saveInstalledExtensions([urlExtension], null)).toBe(false);
-    expect(loadInstalledExtensions(null)).toEqual([]);
+    expect(saveInstalledExtensions({molecule_extension: molecule}, new FakeStorage(true))).toBe(
+      false
+    );
+    expect(saveInstalledExtensions({molecule_extension: molecule}, null)).toBe(false);
+    expect(loadInstalledExtensions(null)).toEqual({});
   });
 
   it('uses localStorage by default', () => {
     window.localStorage.clear();
-    saveInstalledExtensions([urlExtension]);
-    expect(loadInstalledExtensions()).toEqual([urlExtension]);
+    saveInstalledExtensions({molecule_extension: molecule});
+    expect(loadInstalledExtensions()).toEqual({molecule_extension: molecule});
     window.localStorage.clear();
   });
 });

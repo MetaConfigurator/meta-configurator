@@ -30,6 +30,22 @@ export interface ExtensionPanelManifest {
   modes: ExtensionPanelMode[];
 }
 
+// Types a setting of an extension can have
+
+export const EXTENSION_SETTING_TYPES = ['boolean', 'number', 'string'] as const;
+
+export type ExtensionSettingType = (typeof EXTENSION_SETTING_TYPES)[number];
+
+// One setting of an extension, shown and edited in the Settings editor
+
+export interface ExtensionSettingField {
+  type: ExtensionSettingType;
+  default: boolean | number | string;
+  description?: string;
+  //  allowed values, only for type 'string'
+  enum?: string[];
+}
+
 export interface ExtensionManifest {
   id: string;
   name: string;
@@ -46,4 +62,5 @@ export interface ExtensionManifest {
   main: string;
   permissions: ExtensionPermission[];
   panels: ExtensionPanelManifest[];
+  settings?: Record<string, ExtensionSettingField>;
 }

@@ -1,9 +1,12 @@
-import {getLocalStorage} from '@/extensions/storage/installedExtensions';
+import {
+  getLocalStorage,
+  INSTALLED_EXTENSIONS_STORAGE_KEY,
+  isObject,
+  readStoredExtensions,
+} from '@/extensions/storage/installedExtensions';
 
-// Maximum size of one extension's storage: 100 KB
- export const EXTENSION_STORAGE_LIMIT = 100 * 1024;
-
-const STORAGE_KEY_PREFIX = 'extensionStorage.';
+// Each extension's own data (api.storage), kept in its entry in localStorage['extensions']
+// under "storage" getExtensionStorageUsage shows how much is used.
 
 // Error thrown to the extension when a storage call cannot be carried out
 export class ExtensionStorageError extends Error {
@@ -16,47 +19,35 @@ export class ExtensionStorageError extends Error {
 export interface ExtensionStorage {
   // gives a copy of the stored value, or undefined if the key is not set
   get(key: string): unknown;
-  // stores a copy of a JSON-compatible value; throws ExtensionStorageError if it does not fit
+  // stores a copy of a JSON-compatible value
   set(key: string, value: unknown): void;
   remove(key: string): void;
   keys(): string[];
   clear(): void;
 }
 
-// Creates the storage of one extension.
+// Creates the storage of one installed extension
 export function createExtensionStorage(
   extensionId: string,
   storage: Storage | null = getLocalStorage()
 ): ExtensionStorage {
-  const storageKey = extensionStorageKey(extensionId);
-
   function read(): Record<string, unknown> {
-    try {
-      const raw = storage?.getItem(storageKey);
-      const parsed = raw ? JSON.parse(raw) : {};
-      return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    } catch {
-      return {}; // broken content is treated as empty instead of breaking the extension
-    }
+    const entry = getEntry(readStoredExtensions(storage), extensionId);
+    return entry && isObject(entry.storage) ? entry.storage : {};
   }
 
   function write(values: Record<string, unknown>): void {
     if (!storage) {
       throw new ExtensionStorageError('Browser storage is not available.');
     }
-    const serialized = JSON.stringify(values);
-    if (serialized.length > EXTENSION_STORAGE_LIMIT) {
-      throw new ExtensionStorageError(
-        `The storage of the extension "${extensionId}" would exceed its limit of ` +
-          `${EXTENSION_STORAGE_LIMIT / 1024} KB (${Math.ceil(serialized.length / 1024)} KB).`
-      );
+    const stored = readStoredExtensions(storage);
+    const entry = getEntry(stored, extensionId);
+    if (!entry) {
+      throw new ExtensionStorageError(`The extension "${extensionId}" is not installed.`);
     }
+    entry.storage = values;
     try {
-      if (Object.keys(values).length === 0) {
-        storage.removeItem(storageKey);
-      } else {
-        storage.setItem(storageKey, serialized);
-      }
+      storage.setItem(INSTALLED_EXTENSIONS_STORAGE_KEY, JSON.stringify(stored));
     } catch {
       throw new ExtensionStorageError('The browser storage is full.');
     }
@@ -93,20 +84,38 @@ export function createExtensionStorage(
   };
 }
 
-// Deletes the complete storage of an extension
- export function deleteExtensionStorage(
-  extensionId: string,
-  storage: Storage | null = getLocalStorage()
-): void {
-  try {
-    storage?.removeItem(extensionStorageKey(extensionId));
-  } catch (error) {
-    console.warn(`Could not delete the storage of the extension "${extensionId}".`, error);
-  }
+
+export interface ExtensionStorageUsage {
+  // the extension's own data (api.storage)
+  dataSize: number;
+  // the whole entry: manifest, status and data
+  totalSize: number;
 }
 
-export function extensionStorageKey(extensionId: string): string {
-  return STORAGE_KEY_PREFIX + extensionId;
+// Returns the storage used by an extension, or undefined if it is not installed
+export function getExtensionStorageUsage(
+  extensionId: string,
+  storage: Storage | null = getLocalStorage()
+): ExtensionStorageUsage | undefined {
+  const entry = getEntry(readStoredExtensions(storage), extensionId);
+  if (!entry) {
+    return undefined;
+  }
+  return {
+    dataSize: JSON.stringify(isObject(entry.storage) ? entry.storage : {}).length,
+    totalSize: JSON.stringify(entry).length,
+  };
+}
+
+function getEntry(
+  stored: Record<string, unknown>,
+  extensionId: string
+): Record<string, any> | undefined {
+  if (!Object.prototype.hasOwnProperty.call(stored, extensionId)) {
+    return undefined;
+  }
+  const entry = stored[extensionId];
+  return isObject(entry) ? entry : undefined;
 }
 
 function checkKey(key: unknown): void {

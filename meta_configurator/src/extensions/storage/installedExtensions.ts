@@ -1,78 +1,49 @@
+import {EXTENSION_ID_PATTERN} from '@/extensions/extensionPanelType';
 import type {ExtensionManifest} from '@/extensions/manifest/extensionManifest';
 
-// Where an extension was installed from.
-//  url: the manifest URL the code URL is 'main' resolved relative to it
-//  file: a .mcext.json file its code is kept in IndexedDB
-export type ExtensionSource = {kind: 'url'; manifestUrl: string} | {kind: 'file'; fileName: string};
-
-// One entry of the installed extension list
+// One installed extension, stored under its id in localStorage['extensions']
 export interface InstalledExtension {
+  manifestUrl: string;
   manifest: ExtensionManifest;
-  source: ExtensionSource;
   enabled: boolean;
   installedAt: string;
+  storage: Record<string, unknown>;
 }
 
-// localStorage key of the installed extension list.
-export const INSTALLED_EXTENSIONS_STORAGE_KEY = 'extensionsInstalled';
+// All installed extensions, by extension id
+export type InstalledExtensions = Record<string, InstalledExtension>;
 
-// Format version of the stored list, so that a later change of the format can be migrated.
-const STORAGE_FORMAT_VERSION = 1;
+// localStorage key of the installed extensions
+export const INSTALLED_EXTENSIONS_STORAGE_KEY = 'extensions';
 
-interface StoredInstalledExtensions {
-  formatVersion: number;
-  extensions: InstalledExtension[];
-}
+const EXTENSION_ID_REGEX = new RegExp(`^${EXTENSION_ID_PATTERN}$`);
 
-// Reads the installed extension list from browser storage
+// Reads the installed extensions from browser storage.
 export function loadInstalledExtensions(
   storage: Storage | null = getLocalStorage()
-): InstalledExtension[] {
-  let stored: unknown;
-  try {
-    const raw = storage?.getItem(INSTALLED_EXTENSIONS_STORAGE_KEY);
-    if (!raw) {
-      return [];
+): InstalledExtensions {
+  const result: InstalledExtensions = {};
+  for (const [id, entry] of Object.entries(readStoredExtensions(storage))) {
+    const extension = toInstalledExtension(id, entry);
+    if (extension) {
+      result[id] = extension;
+    } else {
+      console.warn(`Ignoring the malformed installed extension entry "${id}".`, entry);
     }
-    stored = JSON.parse(raw);
-  } catch (error) {
-    console.warn('Could not read the installed extensions, starting without them.', error);
-    return [];
-  }
-
-  if (!isStoredList(stored)) {
-    console.warn('The stored list of installed extensions has an unknown format and is ignored.');
-    return [];
-  }
-
-  const result: InstalledExtension[] = [];
-  const seenIds = new Set<string>();
-  for (const entry of stored.extensions) {
-    if (!isInstalledExtension(entry)) {
-      console.warn('Ignoring a malformed installed extension entry.', entry);
-      continue;
-    }
-    if (seenIds.has(entry.manifest.id)) {
-      console.warn(`Ignoring a second entry for the extension "${entry.manifest.id}".`);
-      continue;
-    }
-    seenIds.add(entry.manifest.id);
-    result.push(entry);
   }
   return result;
 }
 
-// Saves the installed extension list to browser storage
+// Saves all installed extensions to browser storage; false if the storage is missing or full
 export function saveInstalledExtensions(
-  extensions: InstalledExtension[],
+  extensions: InstalledExtensions,
   storage: Storage | null = getLocalStorage()
 ): boolean {
   if (!storage) {
     return false;
   }
-  const stored: StoredInstalledExtensions = {formatVersion: STORAGE_FORMAT_VERSION, extensions};
   try {
-    storage.setItem(INSTALLED_EXTENSIONS_STORAGE_KEY, JSON.stringify(stored));
+    storage.setItem(INSTALLED_EXTENSIONS_STORAGE_KEY, JSON.stringify(extensions));
     return true;
   } catch (error) {
     console.warn('Could not save the installed extensions.', error);
@@ -80,7 +51,36 @@ export function saveInstalledExtensions(
   }
 }
 
-// Returns localStorage, or null if the browser blocks 
+// Reads the current extensions from storage, applies the change and saves them.
+// Always reading first means that changes made in the meantime (e.g. by api.storage) are not lost.
+export function updateInstalledExtensions(
+  change: (extensions: InstalledExtensions) => void,
+  storage: Storage | null = getLocalStorage()
+): boolean {
+  const extensions = loadInstalledExtensions(storage);
+  change(extensions);
+  return saveInstalledExtensions(extensions, storage);
+}
+
+// Reads the stored object without checking its entries; {} if missing or broken
+export function readStoredExtensions(storage: Storage | null): Record<string, unknown> {
+  try {
+    const raw = storage?.getItem(INSTALLED_EXTENSIONS_STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (isObject(parsed)) {
+      return parsed;
+    }
+    console.warn('The stored installed extensions have an unknown format and are ignored.');
+  } catch (error) {
+    console.warn('Could not read the installed extensions, starting without them.', error);
+  }
+  return {};
+}
+
+// Returns localStorage, or null if the browser blocks it
 export function getLocalStorage(): Storage | null {
   try {
     return typeof window !== 'undefined' ? window.localStorage : null;
@@ -89,41 +89,31 @@ export function getLocalStorage(): Storage | null {
   }
 }
 
-function isStoredList(value: unknown): value is StoredInstalledExtensions {
-  return (
-    isObject(value) &&
-    value.formatVersion === STORAGE_FORMAT_VERSION &&
-    Array.isArray(value.extensions)
-  );
-}
-
-function isInstalledExtension(value: unknown): value is InstalledExtension {
-  if (!isObject(value)) {
-    return false;
-  }
-  const {manifest, source, enabled, installedAt} = value;
-  return (
-    isObject(manifest) &&
-    typeof manifest.id === 'string' &&
-    isSource(source) &&
-    typeof enabled === 'boolean' &&
-    typeof installedAt === 'string'
-  );
-}
-
-function isSource(value: unknown): value is ExtensionSource {
-  if (!isObject(value)) {
-    return false;
-  }
-  if (value.kind === 'url') {
-    return typeof value.manifestUrl === 'string';
-  }
-  if (value.kind === 'file') {
-    return typeof value.fileName === 'string';
-  }
-  return false;
-}
-
-function isObject(value: unknown): value is Record<string, any> {
+export function isObject(value: unknown): value is Record<string, any> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+// Checks the basic shape of an entry; the full manifest check runs in the extension manager
+function toInstalledExtension(id: string, entry: unknown): InstalledExtension | undefined {
+  if (!EXTENSION_ID_REGEX.test(id) || !isObject(entry)) {
+    return undefined;
+  }
+  const {manifestUrl, manifest, enabled, installedAt, storage} = entry;
+  if (
+    typeof manifestUrl !== 'string' ||
+    !isObject(manifest) ||
+    manifest.id !== id ||
+    typeof enabled !== 'boolean' ||
+    typeof installedAt !== 'string'
+  ) {
+    return undefined;
+  }
+  return {
+    manifestUrl,
+    manifest: manifest as ExtensionManifest,
+    enabled,
+    installedAt,
+    // broken data of the extension does not stop the extension itself
+    storage: isObject(storage) ? storage : {},
+  };
 }

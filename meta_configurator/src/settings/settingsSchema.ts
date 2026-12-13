@@ -40,14 +40,15 @@ export const SETTINGS_SCHEMA: TopLevelSchema = {
     'rdf',
     'aiIntegration',
     'schemaSelectionLists',
+    'extensions',
   ],
   additionalProperties: false,
   properties: {
     settingsVersion: {
       type: 'string',
       description: 'The version of the settings file.',
-      default: '1.0.7',
-      enum: ['1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.0.4', '1.0.5', '1.0.6', '1.0.7'],
+      default: '1.0.8',
+      enum: ['1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.0.4', '1.0.5', '1.0.6', '1.0.7', '1.0.8'],
       readOnly: true,
     },
     latestNewsHash: {
@@ -852,6 +853,19 @@ export const SETTINGS_SCHEMA: TopLevelSchema = {
               },
             ],
           },
+        },
+      },
+    },
+    extensions: {
+      type: 'object',
+      title: 'Extensions',
+      description:
+        'Settings of the installed extensions, by extension id. The settings of each extension are defined in its manifest.',
+      default: {},
+      additionalProperties: {
+        type: 'object',
+        additionalProperties: {
+          type: ['boolean', 'number', 'string'],
         },
       },
     },
