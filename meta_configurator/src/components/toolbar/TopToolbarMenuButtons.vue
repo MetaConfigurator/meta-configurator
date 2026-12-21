@@ -97,7 +97,9 @@ function evaluateBooleanProperty(value: boolean | (() => boolean) | undefined): 
         :id="item.key ?? ''"
         :disabled="evaluateBooleanProperty(item.disabled)"
         @click="handleItemButtonClick(item, $event)">
-        <FontAwesomeIcon v-if="item.icon" :icon="item.icon" />
+        <!-- extension panels use PrimeIcons (pi pi-...), all other buttons Font Awesome -->
+        <i v-if="item.icon?.startsWith('pi ')" :class="item.icon" />
+        <FontAwesomeIcon v-else-if="item.icon" :icon="item.icon" />
       </Button>
 
       <Menu

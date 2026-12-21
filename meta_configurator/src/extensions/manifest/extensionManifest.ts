@@ -25,7 +25,7 @@ export type ExtensionPanelMode = (typeof EXTENSION_PANEL_MODES)[number];
 export interface ExtensionPanelManifest {
   id: string;
   label: string;
-  //  PrimeIcons ('pi pi-box') or Font Awesome ('fa-solid fa-code') class names
+  //  PrimeIcons class names, e.g. 'pi pi-box'
   icon: string;
   modes: ExtensionPanelMode[];
 }

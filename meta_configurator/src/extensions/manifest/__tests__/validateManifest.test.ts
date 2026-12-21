@@ -35,11 +35,18 @@ describe('validateManifest', () => {
     expect(errorsOf(manifest)).toEqual([]);
   });
 
-  it('accepts Font Awesome icons and .mjs modules in sub folders', () => {
+  it('accepts .mjs modules in sub folders', () => {
     const manifest = validManifest();
-    manifest.panels[0].icon = 'fa-solid fa-flask';
     manifest.main = 'dist/extension.mjs';
     expect(errorsOf(manifest)).toEqual([]);
+  });
+
+  it('accepts only PrimeIcons icons', () => {
+    const manifest = validManifest();
+    manifest.panels[0].icon = 'fa-solid fa-flask';
+    expect(errorsOf(manifest)).toEqual([
+      'panels[0].icon: invalid value. PrimeIcons icon, e.g. pi pi-box.',
+    ]);
   });
 
   it('rejects input that is not an object', () => {
@@ -110,7 +117,7 @@ describe('validateManifest', () => {
     panelManifest.panels[0].icon = 'fa fa-flask';
     panelManifest.panels[0].modes = ['dataEditor', 'preview'];
     expect(errorsOf(panelManifest)).toEqual([
-      'panels[0].icon: invalid value. PrimeIcons (pi pi-box) or Font Awesome (fa-solid fa-code) icon.',
+      'panels[0].icon: invalid value. PrimeIcons icon, e.g. pi pi-box.',
       'panels[0].modes[1]: must be one of dataEditor, schemaEditor, settings',
     ]);
   });

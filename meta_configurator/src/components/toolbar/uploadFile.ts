@@ -4,6 +4,7 @@ import type {ManagedData} from '@/data/managedData';
 import {SessionMode} from '@/store/sessionMode';
 import {createLazySingleFileDialog} from '@/utility/fileDialogUtils';
 import {updateSettingsWithDefaults} from '@/settings/settingsUpdater';
+import {applyExtensionSettings} from '@/extensions/manager/extensionManager';
 import {SETTINGS_DATA_DEFAULT} from '@/settings/defaultSettingsData';
 
 const uploadDataFileDialog = createLazySingleFileDialog('.json, .yaml, .yml');
@@ -38,7 +39,7 @@ export function openUploadSettingsDialog(): void {
     readFileContentForFunction(files, settings => {
       const defaultSettings: any = structuredClone(SETTINGS_DATA_DEFAULT);
       getDataForMode(SessionMode.Settings).setData(
-        updateSettingsWithDefaults(settings, defaultSettings)
+        applyExtensionSettings(updateSettingsWithDefaults(settings, defaultSettings))
       );
     });
   });

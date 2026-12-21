@@ -8,6 +8,7 @@ import {SessionMode, documentTypeDescriptionToMode, modeToRoute} from '@/store/s
 import {fetchExternalContent} from '@/utility/fetchExternalContent';
 import {updateSettingsWithDefaults, overwriteSettings} from '@/settings/settingsUpdater';
 import {SETTINGS_DATA_DEFAULT} from '@/settings/defaultSettingsData';
+import {applyExtensionSettings} from '@/extensions/manager/extensionManager';
 
 defineProps({settings_url: String});
 
@@ -24,6 +25,7 @@ onMounted(() => {
   const userSettings = settingsData.data.value;
   const defaultSettings: any = structuredClone(SETTINGS_DATA_DEFAULT);
   updateSettingsWithDefaults(userSettings, defaultSettings);
+  applyExtensionSettings(userSettings);
   settingsData.setData(userSettings);
 
   const route = useAppRouter().currentRoute.value;
@@ -47,6 +49,7 @@ onMounted(() => {
       .then(json => {
         const userSettings = settingsData.data.value;
         overwriteSettings(userSettings, json);
+        applyExtensionSettings(userSettings);
         settingsData.setData(userSettings);
       })
       .finally(() => (settingsFetched.value = true));

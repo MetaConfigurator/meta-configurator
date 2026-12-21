@@ -6,6 +6,7 @@ import {getDataForMode, useCurrentData} from '@/data/useDataLink';
 import {useDataSource} from '@/data/dataSource';
 import {SessionMode} from '@/store/sessionMode';
 import {SETTINGS_DATA_DEFAULT} from '@/settings/defaultSettingsData';
+import {applyExtensionSettings} from '@/extensions/manager/extensionManager';
 import type {SettingsInterfaceRoot} from '@/settings/settingsTypes';
 import type {MenuItem} from 'primevue/menuitem';
 import {panelTypeRegistry} from '@/components/panels/panelTypeRegistry';
@@ -413,7 +414,10 @@ export class MenuItems {
         label: 'Restore default settings',
         icon: 'fa-solid fa-trash-arrow-up',
         command: () => {
-          getDataForMode(SessionMode.Settings).setData(structuredClone(SETTINGS_DATA_DEFAULT));
+          // installed extensions get their default settings back
+          getDataForMode(SessionMode.Settings).setData(
+            applyExtensionSettings(structuredClone(SETTINGS_DATA_DEFAULT))
+          );
         },
         key: 'settings_restore',
       },

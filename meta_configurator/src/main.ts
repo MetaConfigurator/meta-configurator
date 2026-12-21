@@ -18,6 +18,7 @@ import {definePreset} from '@primevue/themes';
 import {initErrorService, useErrorService} from '@/utility/errorServiceInstance';
 import {initApiKey} from '@/utility/ai/apiKey';
 import {hasJsonContent} from '@/utility/hasJsonContent';
+import {initExtensions} from '@/extensions/manager/extensionManager';
 
 // @ts-ignore
 const app = createApp(App);
@@ -91,6 +92,8 @@ app.config.errorHandler = (error: unknown) => useErrorService().onError(error);
 registerIcons();
 registerDefaultDataFormats();
 registerDefaultPanelTypes();
+// after the default panels and before mounting, so extension panels in the saved layout are kept
+initExtensions();
 initApiKey();
 
 // warn the user if he closes the app

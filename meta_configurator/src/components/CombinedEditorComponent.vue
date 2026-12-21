@@ -24,6 +24,7 @@ import {useSessionStore} from '@/store/sessionStore';
 import type {SettingsInterfacePanels} from '@/settings/settingsTypes';
 import {SETTINGS_DATA_DEFAULT} from '@/settings/defaultSettingsData';
 import {updateSettingsWithDefaults} from '@/settings/settingsUpdater';
+import {applyExtensionSettings} from '@/extensions/manager/extensionManager';
 import {panelTypeRegistry} from '@/components/panels/panelTypeRegistry';
 import {buildPanelProps} from '@/components/panels/panelProps';
 
@@ -92,6 +93,7 @@ onMounted(() => {
     const userSettings = settingsData.data.value;
     const defaultSettings: any = structuredClone(SETTINGS_DATA_DEFAULT);
     updateSettingsWithDefaults(userSettings, defaultSettings);
+    applyExtensionSettings(userSettings);
     settingsData.setData(userSettings);
   }
 });

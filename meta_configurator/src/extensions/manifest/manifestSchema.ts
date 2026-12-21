@@ -95,8 +95,8 @@ export const EXTENSION_MANIFEST_SCHEMA = {
           },
           icon: {
             type: 'string',
-            description: 'PrimeIcons (pi pi-box) or Font Awesome (fa-solid fa-code) icon.',
-            pattern: '^(pi pi-[a-z0-9-]+|fa-(solid|regular|brands) fa-[a-z0-9-]+)$',
+            description: 'PrimeIcons icon, e.g. pi pi-box.',
+            pattern: '^pi pi-[a-z0-9-]+$',
           },
           modes: {
             type: 'array',
