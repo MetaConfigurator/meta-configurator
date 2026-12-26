@@ -20,7 +20,7 @@ export const CURRENT_HOST_VERSIONS: HostVersions = {
 // the extension API version and the Vue version must be in the ranges the manifest declares
 
 export function checkCompatibility(
-  manifest: ExtensionManifest,
+  manifest: Pick<ExtensionManifest, 'engines'>,
   host: HostVersions = CURRENT_HOST_VERSIONS
 ): string[] {
   const errors: string[] = [];

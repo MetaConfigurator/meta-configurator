@@ -8,7 +8,9 @@ vi.mock('@/data/useDataLink', () => {
   const settingsData = {
     data: {value: {} as any},
     setDataAt(path: string[], value: unknown) {
-      const parent = path.slice(0, -1).reduce((object, key) => object[key], settingsData.data.value);
+      const parent = path
+        .slice(0, -1)
+        .reduce((object, key) => object[key], settingsData.data.value);
       parent[path[path.length - 1]!] = value;
     },
   };
@@ -19,7 +21,10 @@ vi.mock('@/data/dataSource', () => {
   return {useSchemaSource: () => schemaSource};
 });
 // downloading and importing code needs a real browser; here the module is provided directly
-vi.mock('@/extensions/manager/loadExtensionModule', () => ({loadExtensionModule: vi.fn()}));
+vi.mock('@/extensions/manager/loadExtensionModule', async () => ({
+  ...(await vi.importActual<object>('@/extensions/manager/loadExtensionModule')),
+  loadExtensionModule: vi.fn(),
+}));
 
 import type {ExtensionManifest} from '@/extensions/manifest/extensionManifest';
 import {
@@ -28,6 +33,11 @@ import {
   saveInstalledExtensions,
 } from '@/extensions/storage/installedExtensions';
 import {loadExtensionModule} from '@/extensions/manager/loadExtensionModule';
+import {sha256Hex} from '@/extensions/manager/hashCode';
+import {
+  getMarketplaceFileUrl,
+  type MarketplaceVersion,
+} from '@/extensions/marketplace/marketplaceIndex';
 import {getDataForMode} from '@/data/useDataLink';
 import {useSchemaSource} from '@/data/dataSource';
 import {SessionMode} from '@/store/sessionMode';
@@ -112,7 +122,11 @@ describe('installExtension', () => {
     expect(installedExtensions.value.molecule_extension).toEqual(stored);
 
     const panel = panelTypeRegistry.getPanelTypeDefinition('ext:molecule_extension/viewer');
-    expect(panel).toMatchObject({label: 'Molecule', icon: 'pi pi-box', supportedModes: ['dataEditor']});
+    expect(panel).toMatchObject({
+      label: 'Molecule',
+      icon: 'pi pi-box',
+      supportedModes: ['dataEditor'],
+    });
     // no panel is opened automatically
     expect(settingsData.data.value.panels.dataEditor).toEqual([]);
   });
@@ -177,6 +191,118 @@ describe('installExtension', () => {
   });
 });
 
+describe('installFromMarketplace', () => {
+  const YELLOW = 'export default "yellow"';
+  const BLUE = 'export default "blue"';
+  const ID = 'molecule_extension';
+  let files: Record<string, string>;
+
+  // puts a version into the fake marketplace and returns its index entry
+  function publish(version: string, code: string): MarketplaceVersion {
+    const folder = `extensions/${ID}/${version}`;
+    const manifestText = JSON.stringify(manifest({version}));
+    files[getMarketplaceFileUrl(`${folder}/manifest.json`)] = manifestText;
+    files[getMarketplaceFileUrl(`${folder}/index.js`)] = code;
+    return {
+      version,
+      manifestPath: `${folder}/manifest.json`,
+      manifestSha256: hashOf(manifestText),
+      codeSha256: hashOf(code),
+      publishedAt: '2026-12-21T10:00:00.000Z',
+      engines: manifest().engines,
+    };
+  }
+
+  const hashOf = (text: string) => sha256Hex(new TextEncoder().encode(text));
+
+  beforeEach(() => {
+    files = {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url in files
+          ? {
+              ok: true,
+              status: 200,
+              arrayBuffer: async () => new TextEncoder().encode(files[url]).buffer,
+            }
+          : {ok: false, status: 404}
+      )
+    );
+  });
+
+  it('stores the hash of the code and passes it on when the code is loaded', async () => {
+    const version = publish('1.0.0', YELLOW);
+    vi.mocked(loadExtensionModule).mockResolvedValue({panels: {viewer: {render: () => 'ok'}}});
+
+    expect((await manager.installFromMarketplace(ID, version, confirmYes)).status).toBe(
+      'installed'
+    );
+    const manifestUrl = getMarketplaceFileUrl(version.manifestPath);
+    expect(loadInstalledExtensions()[ID]).toMatchObject({
+      manifestUrl,
+      codeSha256: hashOf(YELLOW),
+    });
+
+    showPanel(panelTypeRegistry.getPanelTypeDefinition(`ext:${ID}/viewer`).getComponent());
+    await flushPromises();
+    expect(loadExtensionModule).toHaveBeenCalledWith(
+      manifestUrl,
+      manifest({version: '1.0.0'}),
+      hashOf(YELLOW)
+    );
+  });
+
+  it('refuses code or a manifest that was changed without a new version', async () => {
+    const version = publish('1.0.0', YELLOW);
+    const original = {...files};
+
+    files[getMarketplaceFileUrl(`extensions/${ID}/1.0.0/index.js`)] = BLUE;
+    const changedCode = await manager.installFromMarketplace(ID, version, confirmYes);
+    expect((changedCode as any).errors[0]).toContain('Could not download the code');
+
+    files = original;
+    files[getMarketplaceFileUrl(version.manifestPath)] += ' ';
+    const changedManifest = await manager.installFromMarketplace(ID, version, confirmYes);
+    expect((changedManifest as any).errors[0]).toContain('Could not download the manifest');
+
+    expect(loadInstalledExtensions()).toEqual({});
+  });
+
+  it('refuses a withdrawn version and a manifest of another version', async () => {
+    const version = publish('1.0.0', YELLOW);
+    expect(
+      await manager.installFromMarketplace(ID, {...version, withdrawn: 'broken'}, confirmYes)
+    ).toEqual({status: 'failed', errors: ['Version 1.0.0 was withdrawn: broken']});
+    expect(
+      (await manager.installFromMarketplace(ID, {...version, version: '1.0.1'}, confirmYes)).status
+    ).toBe('failed');
+    expect(loadInstalledExtensions()).toEqual({});
+  });
+
+  it('a failed update keeps the installed version', async () => {
+    await manager.installFromMarketplace(ID, publish('1.0.0', YELLOW), confirmYes);
+    const next = publish('1.0.1', BLUE);
+    files[getMarketplaceFileUrl(`extensions/${ID}/1.0.1/index.js`)] = 'something else';
+
+    expect((await manager.installFromMarketplace(ID, next, confirmYes)).status).toBe('failed');
+    expect(loadInstalledExtensions()[ID]).toMatchObject({
+      manifest: {version: '1.0.0'},
+      codeSha256: hashOf(YELLOW),
+    });
+  });
+
+  it('installing from a URL over a marketplace extension removes the hash', async () => {
+    await manager.installFromMarketplace(ID, publish('1.0.0', YELLOW), confirmYes);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ok: true, status: 200, json: async () => manifest()}))
+    );
+    await manager.installExtension(URL_A, confirmYes);
+    expect(loadInstalledExtensions()[ID]!.codeSha256).toBeUndefined();
+  });
+});
+
 describe('enable, disable and remove', () => {
   it('disable unregisters the panels and keeps the settings; enable registers them again', async () => {
     const {installExtension, disableExtension, enableExtension, panelTypeRegistry} = await load();
@@ -193,8 +319,13 @@ describe('enable, disable and remove', () => {
   });
 
   it('enable re-checks the stored manifest and refuses an incompatible one', async () => {
-    const {installExtension, disableExtension, enableExtension, extensionProblems, panelTypeRegistry} =
-      await load();
+    const {
+      installExtension,
+      disableExtension,
+      enableExtension,
+      extensionProblems,
+      panelTypeRegistry,
+    } = await load();
     await installExtension(URL_A, confirmYes);
     disableExtension('molecule_extension');
     const stored = loadInstalledExtensions();
@@ -212,7 +343,8 @@ describe('enable, disable and remove', () => {
   });
 
   it('remove deletes the entry, its settings and its panels in the layout', async () => {
-    const {installExtension, removeExtension, panelTypeRegistry, installedExtensions} = await load();
+    const {installExtension, removeExtension, panelTypeRegistry, installedExtensions} =
+      await load();
     await installExtension(URL_A, confirmYes);
     settingsData.data.value.panels.dataEditor = [
       {panelType: 'guiEditor', mode: 'dataEditor', size: 50},
@@ -301,7 +433,7 @@ describe('loading the code', () => {
     expect(first.text()).toBe('Hello from the extension');
     expect(second.text()).toBe('Hello from the extension');
     expect(loadExtensionModule).toHaveBeenCalledTimes(1);
-    expect(loadExtensionModule).toHaveBeenCalledWith(URL_A, manifest());
+    expect(loadExtensionModule).toHaveBeenCalledWith(URL_A, manifest(), undefined);
   });
 
   it('records a problem when the code cannot be loaded, and tries again next time', async () => {
@@ -313,7 +445,9 @@ describe('loading the code', () => {
 
     showPanel(panel.getComponent(), {global: {config: {errorHandler: () => {}}}});
     await flushPromises();
-    expect(extensionProblems.molecule_extension).toEqual(['Could not load the extension: HTTP 404']);
+    expect(extensionProblems.molecule_extension).toEqual([
+      'Could not load the extension: HTTP 404',
+    ]);
 
     vi.mocked(loadExtensionModule).mockResolvedValue({panels: {viewer: {render: () => 'ok'}}});
     const again = showPanel(panel.getComponent());

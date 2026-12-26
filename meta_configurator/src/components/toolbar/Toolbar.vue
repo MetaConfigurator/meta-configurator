@@ -20,6 +20,7 @@ import NewsDialog from '@/components/toolbar/dialogs/NewsDialog.vue';
 import {useSettings} from '@/settings/useSettings';
 import {hasCurrentNewsChanged, setCurrentNewsHash} from '@/components/toolbar/currentNews';
 import DataExportDialog from '@/components/toolbar/dialogs/data-export/DataExportDialog.vue';
+import ExtensionsDialog from '@/components/toolbar/dialogs/extensions/ExtensionsDialog.vue';
 import RefineSchemaDialog from '@/components/toolbar/dialogs/refine-schema/RefineSchemaDialog.vue';
 import {useErrorService} from '@/utility/errorServiceInstance';
 import type {MenuItemDialogActions} from '@/components/toolbar/menuItems';
@@ -74,6 +75,7 @@ const importSchemaDialog = ref<ShowableDialogController | null>(null);
 const exportSchemaDialog = ref<ShowableDialogController | null>(null);
 const inferSchemaDialog = ref<ShowableDialogController | null>(null);
 const refineSchemaDialog = ref<ShowableDialogController | null>(null);
+const extensionsDialog = ref<ShowableDialogController | null>(null);
 
 function showDialog(dialog: Ref<ShowableDialogController | null>): void {
   dialog.value?.show();
@@ -242,6 +244,8 @@ defineExpose({
   <InferSchemaDialog ref="inferSchemaDialog" />
   <RefineSchemaDialog ref="refineSchemaDialog" />
 
+  <ExtensionsDialog ref="extensionsDialog" />
+
   <AboutDialog
     :visible="showAboutDialog"
     @update:visible="newValue => (showAboutDialog = newValue)" />
@@ -249,6 +253,7 @@ defineExpose({
   <TopToolbar
     :current-mode="props.currentMode"
     @show-about-dialog="() => (showAboutDialog = true)"
+    @show-extensions-dialog="() => extensionsDialog?.show()"
     :dialog-actions="dialogActions"
     @mode-selected="newMode => emit('mode-selected', newMode)" />
 </template>

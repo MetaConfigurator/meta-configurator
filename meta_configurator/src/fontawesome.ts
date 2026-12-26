@@ -48,6 +48,7 @@ import {
   faFileArrowDown,
   faFileArrowUp,
   faCheck,
+  faPuzzlePiece,
 } from '@fortawesome/free-solid-svg-icons';
 import {
   faFile,
@@ -66,6 +67,7 @@ import {faLock} from '@fortawesome/free-solid-svg-icons/faLock';
  */
 export function registerIcons() {
   library.add(faBars);
+  library.add(faPuzzlePiece);
   library.add(faFile);
   library.add(faFileExport);
   library.add(faFileCirclePlus);

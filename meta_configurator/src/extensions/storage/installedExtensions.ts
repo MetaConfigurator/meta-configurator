@@ -5,6 +5,9 @@ import type {ExtensionManifest} from '@/extensions/manifest/extensionManifest';
 export interface InstalledExtension {
   manifestUrl: string;
   manifest: ExtensionManifest;
+  // hash of the code, set if the extension was installed from the marketplace. Only code with this
+  // hash is run. Extensions installed from another URL have no hash ("unverified").
+  codeSha256?: string;
   enabled: boolean;
   installedAt: string;
   storage: Record<string, unknown>;
@@ -93,16 +96,21 @@ export function isObject(value: unknown): value is Record<string, any> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export function isSha256(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+}
+
 // Checks the basic shape of an entry; the full manifest check runs in the extension manager
 function toInstalledExtension(id: string, entry: unknown): InstalledExtension | undefined {
   if (!EXTENSION_ID_REGEX.test(id) || !isObject(entry)) {
     return undefined;
   }
-  const {manifestUrl, manifest, enabled, installedAt, storage} = entry;
+  const {manifestUrl, manifest, codeSha256, enabled, installedAt, storage} = entry;
   if (
     typeof manifestUrl !== 'string' ||
     !isObject(manifest) ||
     manifest.id !== id ||
+    (codeSha256 !== undefined && !isSha256(codeSha256)) ||
     typeof enabled !== 'boolean' ||
     typeof installedAt !== 'string'
   ) {
@@ -111,6 +119,7 @@ function toInstalledExtension(id: string, entry: unknown): InstalledExtension | 
   return {
     manifestUrl,
     manifest: manifest as ExtensionManifest,
+    ...(codeSha256 !== undefined && {codeSha256}),
     enabled,
     installedAt,
     // broken data of the extension does not stop the extension itself

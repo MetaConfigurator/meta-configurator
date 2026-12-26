@@ -1,5 +1,10 @@
-import {describe, expect, it} from 'vitest';
-import {checkExtensionModule, getCodeUrl} from '@/extensions/manager/loadExtensionModule';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {
+  checkExtensionModule,
+  downloadFile,
+  getCodeUrl,
+  loadExtensionModule,
+} from '@/extensions/manager/loadExtensionModule';
 import type {ExtensionManifest} from '@/extensions/manifest/extensionManifest';
 
 const manifest: ExtensionManifest = {
@@ -18,7 +23,7 @@ describe('loadExtensionModule helpers', () => {
     expect(getCodeUrl('https://example.org/demo/manifest.json', 'dist/index.js')).toBe(
       'https://example.org/demo/dist/index.js'
     );
-    // GitHub links stay GitHub links; fetchExternalContentText turns them into raw links
+    // GitHub links stay GitHub links; fetchExternalContent turns them into raw links
     expect(
       getCodeUrl('https://github.com/user/repo/blob/main/demo/manifest.json', 'index.js')
     ).toBe('https://github.com/user/repo/blob/main/demo/index.js');
@@ -36,5 +41,49 @@ describe('loadExtensionModule helpers', () => {
     expect(() => checkExtensionModule({default: {panels: {}}}, manifest)).toThrow(
       'The extension "demo" does not provide the panel "main".'
     );
+  });
+});
+
+describe('downloading files', () => {
+  // SHA-256 of 'abc' (test vector of the standard)
+  const ABC_HASH = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+  const URL = 'https://example.org/index.js';
+
+  function serve(text: string) {
+    const arrayBuffer = async () => new TextEncoder().encode(text).buffer;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ok: true, status: 200, arrayBuffer}))
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('returns a file with the expected hash and refuses any other', async () => {
+    serve('abc');
+    expect(new TextDecoder().decode(await downloadFile(URL, ABC_HASH))).toBe('abc');
+
+    serve('abd');
+    await expect(downloadFile(URL, ABC_HASH)).rejects.toThrow('differs from the one published');
+    // without a hash (installed from a URL) everything is accepted
+    expect(new TextDecoder().decode(await downloadFile(URL))).toBe('abd');
+  });
+
+  it('never imports changed code of a marketplace extension', async () => {
+    serve('globalThis.changedCodeWasRun = true; export default {panels: {}};');
+    await expect(
+      loadExtensionModule('https://example.org/manifest.json', manifest, ABC_HASH)
+    ).rejects.toThrow('differs from the one published');
+    expect((globalThis as any).changedCodeWasRun).toBeUndefined();
+  });
+
+  it('reports a file that cannot be downloaded', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ok: false, status: 404}))
+    );
+    await expect(downloadFile(URL)).rejects.toThrow('HTTP 404');
   });
 });

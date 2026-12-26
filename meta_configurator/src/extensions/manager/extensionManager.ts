@@ -19,7 +19,16 @@ import {
   normalizeExtensionSettings,
   withExtensionSettingsSchema,
 } from '@/extensions/settings/extensionSettings';
-import {loadExtensionModule, type ExtensionModule} from '@/extensions/manager/loadExtensionModule';
+import {
+  downloadFile,
+  getCodeUrl,
+  loadExtensionModule,
+  type ExtensionModule,
+} from '@/extensions/manager/loadExtensionModule';
+import {
+  getMarketplaceFileUrl,
+  type MarketplaceVersion,
+} from '@/extensions/marketplace/marketplaceIndex';
 
 // The extension manager is the only place that installs, enables, disables and removes extensions
 
@@ -50,11 +59,53 @@ export function initExtensions(): void {
   updateSettingsSchema();
 }
 
-// Installs an extension from the URL of its manifest.json
-// If the extension is already installed, confirmUpdate asks the user whether to replace it
+// Asks the user whether to replace the installed extension by the one with this manifest
+export type ConfirmUpdate = (manifest: ExtensionManifest) => Promise<boolean>;
+
+// Installs one version of an extension from the marketplace
+// The manifest and the code must have the hashes listed in the marketplace index
+export async function installFromMarketplace(
+  extensionId: string,
+  version: MarketplaceVersion,
+  confirmUpdate: ConfirmUpdate
+): Promise<InstallResult> {
+  if (version.withdrawn !== undefined) {
+    return failed(`Version ${version.version} was withdrawn: ${version.withdrawn}`);
+  }
+  const manifestUrl = getMarketplaceFileUrl(version.manifestPath);
+  let downloaded: unknown;
+  try {
+    const bytes = await downloadFile(manifestUrl, version.manifestSha256);
+    downloaded = JSON.parse(new TextDecoder().decode(bytes));
+  } catch (error) {
+    return failed(`Could not download the manifest: ${errorMessage(error)}`);
+  }
+
+  const result = checkManifest(downloaded);
+  if (!result.valid) {
+    return {status: 'failed', errors: result.errors};
+  }
+  const manifest = result.manifest;
+  if (manifest.id !== extensionId || manifest.version !== version.version) {
+    return failed(
+      `The manifest belongs to ${manifest.id} ${manifest.version}, ` +
+        `not to ${extensionId} ${version.version}.`
+    );
+  }
+  try {
+    // only checked here: the code is loaded again when a panel is shown
+    await downloadFile(getCodeUrl(manifestUrl, manifest.main), version.codeSha256);
+  } catch (error) {
+    return failed(`Could not download the code: ${errorMessage(error)}`);
+  }
+  return saveAndRegister(manifestUrl, manifest, version.codeSha256, confirmUpdate);
+}
+
+// Installs an extension from the URL of its manifest.json, for developing extensions
+// It is not verified: the code behind the URL can change at any time, also without a new version
 export async function installExtension(
   manifestUrl: string,
-  confirmUpdate: (manifest: ExtensionManifest) => Promise<boolean>
+  confirmUpdate: ConfirmUpdate
 ): Promise<InstallResult> {
   let downloaded: unknown;
   try {
@@ -71,7 +122,17 @@ export async function installExtension(
   if (!result.valid) {
     return {status: 'failed', errors: result.errors};
   }
-  const manifest = result.manifest;
+  return saveAndRegister(manifestUrl, result.manifest, undefined, confirmUpdate);
+}
+
+// Saves an extension and registers its panels
+// If the extension is already installed, confirmUpdate asks the user whether to replace it
+async function saveAndRegister(
+  manifestUrl: string,
+  manifest: ExtensionManifest,
+  codeSha256: string | undefined,
+  confirmUpdate: ConfirmUpdate
+): Promise<InstallResult> {
   const existing = getInstalledExtension(manifest.id);
   if (existing && !(await confirmUpdate(manifest))) {
     return {status: 'cancelled'};
@@ -82,6 +143,7 @@ export async function installExtension(
     extensions[manifest.id] = {
       manifestUrl,
       manifest,
+      ...(codeSha256 !== undefined && {codeSha256}),
       // an update keeps the enabled flag and the extension's data
       enabled: previous?.enabled ?? true,
       installedAt: new Date().toISOString(),
@@ -89,7 +151,9 @@ export async function installExtension(
     };
   });
   if (!saved) {
-    return failed('The extension could not be saved: the browser storage is full or not available.');
+    return failed(
+      'The extension could not be saved: the browser storage is full or not available.'
+    );
   }
 
   if (existing) {
@@ -212,7 +276,11 @@ function getModule(extensionId: string): Promise<ExtensionModule> {
     if (!extension) {
       return Promise.reject(new Error(`The extension "${extensionId}" is not installed.`));
     }
-    module = loadExtensionModule(extension.manifestUrl, extension.manifest).then(
+    module = loadExtensionModule(
+      extension.manifestUrl,
+      extension.manifest,
+      extension.codeSha256
+    ).then(
       loaded => {
         delete extensionProblems[extensionId];
         return loaded;

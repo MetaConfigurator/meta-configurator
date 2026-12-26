@@ -24,6 +24,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'mode-selected', newMode: SessionMode): void;
   (e: 'show-about-dialog'): void;
+  (e: 'show-extensions-dialog'): void;
 }>();
 
 const settings = useSettings();
@@ -77,6 +78,19 @@ useMagicKeys({
       <Divider layout="vertical" />
 
       <div class="right-section">
+        <Button
+          class="toolbar-button"
+          circular
+          text
+          size="small"
+          v-if="!settings.hideSettings"
+          v-tooltip.bottom="'Extensions'"
+          aria-label="Extensions"
+          data-testid="extensions-button"
+          @click="emit('show-extensions-dialog')">
+          <FontAwesomeIcon icon="fa-solid fa-puzzle-piece" />
+        </Button>
+
         <Button
           :class="{
             'toolbar-button': true,
