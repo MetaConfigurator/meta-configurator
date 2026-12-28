@@ -1,4 +1,4 @@
-import {defineAsyncComponent, reactive, shallowRef} from 'vue';
+import {defineComponent, h, reactive, shallowRef} from 'vue';
 import {panelTypeRegistry} from '@/components/panels/panelTypeRegistry';
 import {SessionMode} from '@/store/sessionMode';
 import {fetchExternalContent} from '@/utility/fetchExternalContent';
@@ -8,7 +8,7 @@ import {SETTINGS_SCHEMA} from '@/settings/settingsSchema';
 import type {SettingsInterfacePanel} from '@/settings/settingsTypes';
 import {checkManifest} from '@/extensions/manifest/checkCompatibility';
 import {validateManifest} from '@/extensions/manifest/validateManifest';
-import type {ExtensionManifest} from '@/extensions/manifest/extensionManifest';
+import type {ExtensionManifest, ExtensionPermission} from '@/extensions/manifest/extensionManifest';
 import {
   loadInstalledExtensions,
   updateInstalledExtensions,
@@ -29,6 +29,10 @@ import {
   getMarketplaceFileUrl,
   type MarketplaceVersion,
 } from '@/extensions/marketplace/marketplaceIndex';
+import {createPanelApi} from '@/extensions/api/panelApi';
+import {createPanelHost} from '@/extensions/api/panelHost';
+import {findNewPermissions} from '@/extensions/api/permissionDescriptions';
+import ExtensionPanelHost from '@/components/panels/extension-panel/ExtensionPanelHost.vue';
 
 // The extension manager is the only place that installs, enables, disables and removes extensions
 
@@ -59,15 +63,27 @@ export function initExtensions(): void {
   updateSettingsSchema();
 }
 
-// Asks the user whether to replace the installed extension by the one with this manifest
-export type ConfirmUpdate = (manifest: ExtensionManifest) => Promise<boolean>;
+// What the user is asked to confirm before an extension is saved
+export interface InstallRequest {
+  manifest: ExtensionManifest;
+  // manifest of the version that is installed now, if the extension is installed
+  installed?: ExtensionManifest;
+  // permissions the installed version did not have (all permissions for a new install)
+  newPermissions: ExtensionPermission[];
+  // false for extensions installed from a URL: their code can change at any time
+  verified: boolean;
+}
+
+// Asks the user to confirm an install or update; called before anything is saved.
+// The dialog decides when to ask: always for new permissions or a replaced version.
+export type ConfirmInstall = (request: InstallRequest) => Promise<boolean>;
 
 // Installs one version of an extension from the marketplace
 // The manifest and the code must have the hashes listed in the marketplace index
 export async function installFromMarketplace(
   extensionId: string,
   version: MarketplaceVersion,
-  confirmUpdate: ConfirmUpdate
+  confirmInstall: ConfirmInstall
 ): Promise<InstallResult> {
   if (version.withdrawn !== undefined) {
     return failed(`Version ${version.version} was withdrawn: ${version.withdrawn}`);
@@ -98,14 +114,14 @@ export async function installFromMarketplace(
   } catch (error) {
     return failed(`Could not download the code: ${errorMessage(error)}`);
   }
-  return saveAndRegister(manifestUrl, manifest, version.codeSha256, confirmUpdate);
+  return saveAndRegister(manifestUrl, manifest, version.codeSha256, confirmInstall);
 }
 
 // Installs an extension from the URL of its manifest.json, for developing extensions
 // It is not verified: the code behind the URL can change at any time, also without a new version
 export async function installExtension(
   manifestUrl: string,
-  confirmUpdate: ConfirmUpdate
+  confirmInstall: ConfirmInstall
 ): Promise<InstallResult> {
   let downloaded: unknown;
   try {
@@ -122,19 +138,24 @@ export async function installExtension(
   if (!result.valid) {
     return {status: 'failed', errors: result.errors};
   }
-  return saveAndRegister(manifestUrl, result.manifest, undefined, confirmUpdate);
+  return saveAndRegister(manifestUrl, result.manifest, undefined, confirmInstall);
 }
 
-// Saves an extension and registers its panels
-// If the extension is already installed, confirmUpdate asks the user whether to replace it
+// Saves an extension and registers its panels, after the user confirmed it
 async function saveAndRegister(
   manifestUrl: string,
   manifest: ExtensionManifest,
   codeSha256: string | undefined,
-  confirmUpdate: ConfirmUpdate
+  confirmInstall: ConfirmInstall
 ): Promise<InstallResult> {
   const existing = getInstalledExtension(manifest.id);
-  if (existing && !(await confirmUpdate(manifest))) {
+  const confirmed = await confirmInstall({
+    manifest,
+    ...(existing && {installed: existing.manifest}),
+    newPermissions: findNewPermissions(manifest.permissions, existing?.manifest.permissions),
+    verified: codeSha256 !== undefined,
+  });
+  if (!confirmed) {
     return {status: 'cancelled'};
   }
 
@@ -218,6 +239,14 @@ export function applyExtensionSettings(settings: any): any {
   return settings;
 }
 
+// Records a problem of a running extension, e.g. an error in its panel
+export function reportExtensionProblem(extensionId: string, problem: string): void {
+  const problems = extensionProblems[extensionId] ?? [];
+  if (!problems.includes(problem)) {
+    extensionProblems[extensionId] = [...problems, problem];
+  }
+}
+
 export function getInstalledExtension(extensionId: string): InstalledExtension | undefined {
   return Object.prototype.hasOwnProperty.call(installedExtensions.value, extensionId)
     ? installedExtensions.value[extensionId]
@@ -247,10 +276,21 @@ function checkAndRegister(manifest: ExtensionManifest): void {
   delete extensionProblems[manifest.id];
   for (const panel of manifest.panels) {
     const name = panelTypeName(manifest.id, panel.id);
-    // the code is loaded only when the panel is shown for the first time
-    const component = defineAsyncComponent(() =>
-      getModule(manifest.id).then(module => module.panels[panel.id]!)
-    );
+    // a new component for every registration, so open panels restart after an update
+    const component = defineComponent({
+      name: 'ExtensionPanel',
+      props: {sessionMode: {type: String, required: false}},
+      setup: props => () =>
+        h(ExtensionPanelHost, {
+          sessionMode: props.sessionMode as SessionMode | undefined,
+          extensionName: manifest.name,
+          // the code is loaded only when the panel is shown for the first time
+          loadComponent: () => getModule(manifest.id).then(module => module.panels[panel.id]!),
+          createApi: (mode, scope) =>
+            createPanelApi({manifest, mode, host: createPanelHost(manifest, mode), scope}),
+          reportProblem: problem => reportExtensionProblem(manifest.id, problem),
+        }),
+    });
     panelTypeRegistry.registerPanelType(name, {
       getComponent: () => component,
       supportedModes: panel.modes as unknown as SessionMode[],

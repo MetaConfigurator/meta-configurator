@@ -1,23 +1,25 @@
 import satisfies from 'semver/functions/satisfies';
 import {version as vueVersion} from 'vue';
-import {EXTENSION_API_VERSION} from '@/extensions/extensionApiVersion';
+import {SUPPORTED_EXTENSION_API_VERSIONS} from '@/extensions/extensionApiVersion';
 import type {ExtensionManifest} from '@/extensions/manifest/extensionManifest';
 import {validateManifest, type ManifestCheckResult} from '@/extensions/manifest/validateManifest';
 
 // Versions provided by this MetaConfigurator build.
 
 export interface HostVersions {
-  metaConfiguratorApi: string;
+  // the extension API versions this build can run, the newest last
+  metaConfiguratorApi: readonly string[];
   vue: string;
 }
 
 export const CURRENT_HOST_VERSIONS: HostVersions = {
-  metaConfiguratorApi: EXTENSION_API_VERSION,
+  metaConfiguratorApi: SUPPORTED_EXTENSION_API_VERSIONS,
   vue: vueVersion,
 };
 
 // Checks whether an extension can run in this MetaConfigurator
-// the extension API version and the Vue version must be in the ranges the manifest declares
+// one of the supported extension API versions and the Vue version must be in the ranges the
+// manifest declares
 
 export function checkCompatibility(
   manifest: Pick<ExtensionManifest, 'engines'>,
@@ -26,10 +28,10 @@ export function checkCompatibility(
   const errors: string[] = [];
   const {metaConfiguratorApi, vue} = manifest.engines;
 
-  if (!satisfies(host.metaConfiguratorApi, metaConfiguratorApi)) {
+  if (!host.metaConfiguratorApi.some(version => satisfies(version, metaConfiguratorApi))) {
     errors.push(
       `The extension needs extension API ${metaConfiguratorApi}, ` +
-        `but this MetaConfigurator provides ${host.metaConfiguratorApi}.`
+        `but this MetaConfigurator supports ${host.metaConfiguratorApi.join(', ')}.`
     );
   }
   if (!satisfies(host.vue, vue)) {

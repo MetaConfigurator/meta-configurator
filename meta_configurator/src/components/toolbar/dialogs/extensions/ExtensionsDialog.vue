@@ -2,7 +2,7 @@
 Dialog to browse the extension marketplace and to manage the installed extensions.
 -->
 <script setup lang="ts">
-import {computed, ref} from 'vue';
+import {computed, ref, shallowRef} from 'vue';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
@@ -25,8 +25,10 @@ import {
   installExtension,
   installFromMarketplace,
   removeExtension,
+  type InstallRequest,
   type InstallResult,
 } from '@/extensions/manager/extensionManager';
+import {PERMISSION_DESCRIPTIONS} from '@/extensions/api/permissionDescriptions';
 import {
   fetchMarketplaceIndex,
   findNewestVersion,
@@ -51,6 +53,11 @@ const pickedVersions = ref<Record<string, string>>({});
 const manifestUrl = ref('');
 
 const isInstalling = ref(false);
+// install or update the user is asked to confirm, with the function that receives the answer
+const pendingConfirmation = shallowRef<{
+  request: InstallRequest;
+  answer: (confirmed: boolean) => void;
+}>();
 const errors = ref<string[]>([]);
 const successMessage = ref('');
 
@@ -152,7 +159,12 @@ function installSelectedVersion(extension: MarketplaceExtension) {
 }
 
 function update(extensionId: string, version: MarketplaceVersion) {
-  return install(() => installFromMarketplace(extensionId, version, async () => true));
+  // the user asked for this update: only new permissions need a confirmation
+  return install(() =>
+    installFromMarketplace(extensionId, version, request =>
+      request.newPermissions.length > 0 ? askToConfirm(request) : Promise.resolve(true)
+    )
+  );
 }
 
 async function installFromUrl() {
@@ -161,13 +173,27 @@ async function installFromUrl() {
   }
 }
 
-function confirmReplace(manifest: ExtensionManifest): Promise<boolean> {
-  const installedVersion = getInstalledExtension(manifest.id)?.manifest.version;
-  return confirm(
-    'Replace extension',
-    `"${manifest.name}" is already installed (${installedVersion}). ` +
-      `Replace it with version ${manifest.version}?`
-  );
+// asks before installing an extension that needs permissions and before replacing a version
+function confirmReplace(request: InstallRequest): Promise<boolean> {
+  return request.installed !== undefined || request.newPermissions.length > 0
+    ? askToConfirm(request)
+    : Promise.resolve(true);
+}
+
+function askToConfirm(request: InstallRequest): Promise<boolean> {
+  return new Promise(resolve => {
+    pendingConfirmation.value = {
+      request,
+      answer: confirmed => {
+        pendingConfirmation.value = undefined;
+        resolve(confirmed);
+      },
+    };
+  });
+}
+
+function describePermissions(manifest: ExtensionManifest): string {
+  return manifest.permissions.length === 0 ? 'none' : manifest.permissions.join(', ');
 }
 
 function setEnabled(extensionId: string, enabled: boolean) {
@@ -314,6 +340,7 @@ defineExpose({show});
                 <Tag v-else severity="warn" value="Unverified" />
               </p>
               <p class="hint">{{ installed.manifest.description }}</p>
+              <p class="hint">Permissions: {{ describePermissions(installed.manifest) }}</p>
               <p v-if="findWithdrawnReason(installed, marketplace) !== undefined" class="problem">
                 This version was withdrawn: {{ findWithdrawnReason(installed, marketplace) }}
               </p>
@@ -360,6 +387,57 @@ defineExpose({show});
       </TabPanels>
     </Tabs>
   </Dialog>
+
+  <Dialog
+    :visible="pendingConfirmation !== undefined"
+    :header="pendingConfirmation?.request.installed ? 'Replace extension' : 'Install extension'"
+    modal
+    :closable="true"
+    :style="{width: '32rem', maxWidth: '95vw'}"
+    data-testid="extension-confirm-dialog"
+    @update:visible="visible => !visible && pendingConfirmation?.answer(false)">
+    <template v-if="pendingConfirmation">
+      <p v-if="pendingConfirmation.request.installed" class="mb-3">
+        "{{ pendingConfirmation.request.manifest.name }}" is installed in version
+        {{ pendingConfirmation.request.installed.version }}. Replace it with version
+        {{ pendingConfirmation.request.manifest.version }}?
+      </p>
+      <p v-else class="mb-3">
+        Install "{{ pendingConfirmation.request.manifest.name }}"
+        {{ pendingConfirmation.request.manifest.version }}?
+      </p>
+      <Message v-if="!pendingConfirmation.request.verified" severity="warn" class="mb-3">
+        Unverified: this extension is installed from a URL. Its code can change at any time.
+      </Message>
+      <template v-if="pendingConfirmation.request.newPermissions.length > 0">
+        <p class="font-semibold">
+          {{
+            pendingConfirmation.request.installed ? 'This version can also:' : 'This extension can:'
+          }}
+        </p>
+        <ul class="permission-list" data-testid="extension-permissions">
+          <li v-for="permission in pendingConfirmation.request.newPermissions" :key="permission">
+            {{ PERMISSION_DESCRIPTIONS[permission] }} <code class="hint">{{ permission }}</code>
+          </li>
+        </ul>
+      </template>
+      <p v-else-if="pendingConfirmation.request.manifest.permissions.length === 0" class="hint">
+        It needs no permissions.
+      </p>
+      <p v-else class="hint">It needs no permissions beyond those of the installed version.</p>
+    </template>
+    <template #footer>
+      <Button
+        label="Cancel"
+        severity="secondary"
+        text
+        @click="pendingConfirmation?.answer(false)" />
+      <Button
+        :label="pendingConfirmation?.request.installed ? 'Replace' : 'Install'"
+        data-testid="extension-confirm-install"
+        @click="pendingConfirmation?.answer(true)" />
+    </template>
+  </Dialog>
 </template>
 
 <style scoped>
@@ -375,6 +453,12 @@ defineExpose({show});
 .hint {
   font-size: 0.875rem;
   color: var(--p-text-muted-color);
+}
+
+.permission-list {
+  list-style: disc;
+  padding-left: 1.5rem;
+  margin: 0.25rem 0 0.5rem;
 }
 
 .problem {

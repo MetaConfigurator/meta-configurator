@@ -12,7 +12,7 @@ export function buildPanelProps(
   return props;
 }
 
-function componentDeclaresProp(component: any, propName: string): boolean {
+export function componentDeclaresProp(component: any, propName: string): boolean {
   const declaredProps = component?.props;
   if (Array.isArray(declaredProps)) {
     return declaredProps.includes(propName);

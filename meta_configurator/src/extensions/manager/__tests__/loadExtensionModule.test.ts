@@ -1,6 +1,9 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {h} from 'vue';
+import {EXTENSION_API_VERSION} from '@/extensions/extensionApiVersion';
 import {
   checkExtensionModule,
+  EXTENSION_CONTEXT,
   downloadFile,
   getCodeUrl,
   loadExtensionModule,
@@ -36,10 +39,36 @@ describe('loadExtensionModule helpers', () => {
 
   it('rejects a module without the expected default export or with a missing panel', () => {
     expect(() => checkExtensionModule({}, manifest)).toThrow(
-      'The extension "demo" must have a default export of the form {panels: {...}}.'
+      'The extension "demo" must have a default export of the form {panels: {...}}, ' +
+        'or a function that returns it.'
     );
     expect(() => checkExtensionModule({default: {panels: {}}}, manifest)).toThrow(
       'The extension "demo" does not provide the panel "main".'
+    );
+  });
+
+  it("calls a default export function with MetaConfigurator's Vue and the API version", () => {
+    const activate = vi.fn((context: any) => ({
+      panels: {main: {render: () => context.vue.h('div', 'x')}},
+    }));
+
+    const result = checkExtensionModule({default: activate}, manifest);
+
+    expect(activate).toHaveBeenCalledWith(EXTENSION_CONTEXT);
+    expect(EXTENSION_CONTEXT.vue.h).toBe(h);
+    expect(EXTENSION_CONTEXT.apiVersion).toBe(EXTENSION_API_VERSION);
+    expect(Object.keys(result.panels)).toEqual(['main']);
+  });
+
+  it('reports a default export function that fails or returns no panels', () => {
+    const failing = () => {
+      throw new Error('boom');
+    };
+    expect(() => checkExtensionModule({default: failing}, manifest)).toThrow(
+      'The default export function of "demo" failed: boom'
+    );
+    expect(() => checkExtensionModule({default: () => ({})}, manifest)).toThrow(
+      'must have a default export of the form {panels: {...}}'
     );
   });
 });

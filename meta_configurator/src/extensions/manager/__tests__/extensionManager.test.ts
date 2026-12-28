@@ -167,8 +167,41 @@ describe('installExtension', () => {
 
     const confirm = vi.fn(confirmNo);
     expect(await installExtension(URL_A, confirm)).toEqual({status: 'cancelled'});
-    expect(confirm).toHaveBeenCalledWith(manifest({version: '2.0.0'}));
+    expect(confirm).toHaveBeenCalledWith({
+      manifest: manifest({version: '2.0.0'}),
+      installed: manifest(),
+      newPermissions: [],
+      verified: false,
+    });
     expect(loadInstalledExtensions().molecule_extension!.manifest.version).toBe('1.0.0');
+  });
+
+  it('asks with the permissions of a new extension; "no" installs nothing', async () => {
+    const {installExtension, panelTypeRegistry} = await load();
+    const confirm = vi.fn(confirmNo);
+
+    expect(await installExtension(URL_A, confirm)).toEqual({status: 'cancelled'});
+
+    expect(confirm).toHaveBeenCalledWith({
+      manifest: manifest(),
+      newPermissions: ['data:read'],
+      verified: false,
+    });
+    expect(loadInstalledExtensions()).toEqual({});
+    expect(extensionPanels(panelTypeRegistry)).toEqual([]);
+  });
+
+  it('an update asks only about the permissions the installed version did not have', async () => {
+    const {installExtension} = await load();
+    await installExtension(URL_A, confirmYes);
+    served[URL_A] = manifest({version: '2.0.0', permissions: ['data:read', 'notifications']});
+    const confirm = vi.fn(confirmYes);
+
+    await installExtension(URL_A, confirm);
+
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({installed: manifest(), newPermissions: ['notifications']})
+    );
   });
 
   it('"yes" replaces the manifest and keeps the enabled flag, data and settings', async () => {
@@ -235,9 +268,9 @@ describe('installFromMarketplace', () => {
     const version = publish('1.0.0', YELLOW);
     vi.mocked(loadExtensionModule).mockResolvedValue({panels: {viewer: {render: () => 'ok'}}});
 
-    expect((await manager.installFromMarketplace(ID, version, confirmYes)).status).toBe(
-      'installed'
-    );
+    const confirm = vi.fn(confirmYes);
+    expect((await manager.installFromMarketplace(ID, version, confirm)).status).toBe('installed');
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({verified: true}));
     const manifestUrl = getMarketplaceFileUrl(version.manifestPath);
     expect(loadInstalledExtensions()[ID]).toMatchObject({
       manifestUrl,
@@ -454,5 +487,59 @@ describe('loading the code', () => {
     await flushPromises();
     expect(again.text()).toBe('ok');
     expect(extensionProblems.molecule_extension).toBeUndefined();
+  });
+});
+
+describe('the Panel API of a panel', () => {
+  function panelComponent() {
+    return manager.installedExtensions.value.molecule_extension
+      ? panelTypeRegistry.getPanelTypeDefinition('ext:molecule_extension/viewer').getComponent()
+      : undefined;
+  }
+
+  it('gives the panel the api of its extension and the mode it is shown in', async () => {
+    vi.mocked(loadExtensionModule).mockResolvedValue({
+      panels: {
+        viewer: {
+          props: ['api', 'sessionMode'],
+          render(this: any) {
+            return h('div', `${this.api.extensionId}|${this.sessionMode}|${this.api.permissions}`);
+          },
+        },
+      },
+    });
+    await manager.installExtension(URL_A, confirmYes);
+
+    const wrapper = mount({render: () => h(panelComponent(), {sessionMode: 'dataEditor'})});
+    await flushPromises();
+
+    expect(wrapper.text()).toBe('molecule_extension|dataEditor|data:read');
+  });
+
+  it('a call without permission stops only that panel and is shown as a problem', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(loadExtensionModule).mockResolvedValue({
+      panels: {
+        viewer: {
+          props: ['api'],
+          setup(props: any) {
+            // the manifest only has data:read
+            props.api.notify({summary: 'hello'});
+            return () => h('div', 'never shown');
+          },
+        },
+      },
+    });
+    await manager.installExtension(URL_A, confirmYes);
+
+    const wrapper = mount({render: () => h(panelComponent(), {sessionMode: 'dataEditor'})});
+    await flushPromises();
+
+    const problem =
+      'The panel stopped because of an error: The extension "molecule_extension" needs the ' +
+      'permission "notifications" for api.notify(). Add it to "permissions" in its manifest.json.';
+    expect(wrapper.text()).toContain(problem);
+    expect(manager.extensionProblems.molecule_extension).toEqual([problem]);
   });
 });

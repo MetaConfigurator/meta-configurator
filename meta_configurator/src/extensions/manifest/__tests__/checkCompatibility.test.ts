@@ -6,7 +6,10 @@ import {
   CURRENT_HOST_VERSIONS,
 } from '@/extensions/manifest/checkCompatibility';
 import type {ExtensionManifest} from '@/extensions/manifest/extensionManifest';
-import {EXTENSION_API_VERSION} from '@/extensions/extensionApiVersion';
+import {
+  EXTENSION_API_VERSION,
+  SUPPORTED_EXTENSION_API_VERSIONS,
+} from '@/extensions/extensionApiVersion';
 
 function manifestWithEngines(metaConfiguratorApi: string, vue: string): ExtensionManifest {
   return {
@@ -20,14 +23,20 @@ function manifestWithEngines(metaConfiguratorApi: string, vue: string): Extensio
   };
 }
 
-const host = {metaConfiguratorApi: '0.1.0', vue: '3.5.13'};
+const host = {metaConfiguratorApi: ['0.1.0'], vue: '3.5.13'};
 
 describe('checkCompatibility', () => {
   it('uses the API version and the Vue version of this build', () => {
     expect(CURRENT_HOST_VERSIONS).toEqual({
-      metaConfiguratorApi: EXTENSION_API_VERSION,
+      metaConfiguratorApi: SUPPORTED_EXTENSION_API_VERSIONS,
       vue: vueVersion,
     });
+    expect(SUPPORTED_EXTENSION_API_VERSIONS.at(-1)).toBe(EXTENSION_API_VERSION);
+  });
+
+  it('still runs extensions written for API 0.1 (like the published background_demo 1.0.0)', () => {
+    expect(checkCompatibility(manifestWithEngines('^0.1.0', '^3.5.0'))).toEqual([]);
+    expect(checkCompatibility(manifestWithEngines('^0.2.0', '^3.5.0'))).toEqual([]);
   });
 
   it('accepts matching ranges', () => {
@@ -39,16 +48,16 @@ describe('checkCompatibility', () => {
     expect(
       checkCompatibility(manifestWithEngines('^0.1.0', '^3.5.0'), {
         ...host,
-        metaConfiguratorApi: '0.2.0',
+        metaConfiguratorApi: ['0.2.0'],
       })
     ).toEqual([
-      'The extension needs extension API ^0.1.0, but this MetaConfigurator provides 0.2.0.',
+      'The extension needs extension API ^0.1.0, but this MetaConfigurator supports 0.2.0.',
     ]);
   });
 
   it('reports an extension that needs a newer API or another Vue version', () => {
     expect(checkCompatibility(manifestWithEngines('^0.2.0', '^2.7.0'), host)).toEqual([
-      'The extension needs extension API ^0.2.0, but this MetaConfigurator provides 0.1.0.',
+      'The extension needs extension API ^0.2.0, but this MetaConfigurator supports 0.1.0.',
       'The extension needs Vue ^2.7.0, but this MetaConfigurator uses Vue 3.5.13.',
     ]);
   });
@@ -73,7 +82,7 @@ describe('checkManifest', () => {
     expect(checkManifest(manifestWithEngines('^9.0.0', '^3.5.0'), host)).toEqual({
       valid: false,
       errors: [
-        'The extension needs extension API ^9.0.0, but this MetaConfigurator provides 0.1.0.',
+        'The extension needs extension API ^9.0.0, but this MetaConfigurator supports 0.1.0.',
       ],
     });
   });

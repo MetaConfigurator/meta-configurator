@@ -1,10 +1,15 @@
-import {createHash} from 'node:crypto';
 import {expect, test, type Page} from '@playwright/test';
-import {openApp} from '../../tests/shared/utils';
+import {
+  closeExtensions,
+  FakeMarketplace,
+  openExtensions as openExtensionsDialog,
+  startApp,
+} from './fakeMarketplace';
 
+// an extension written for API 0.1: it must keep working with API 0.2
 const ID = 'background_demo';
 
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+const openExtensions = (page: Page) => openExtensionsDialog(page, ID);
 
 function code(color: string): string {
   return `export default {panels: {main: {
@@ -19,67 +24,18 @@ function code(color: string): string {
   }}};`;
 }
 
-// A marketplace whose files are served by the test. `files` can be changed while the test runs.
-class FakeMarketplace {
-  files: Record<string, string> = {};
-  private versions: object[] = [];
-
-  publish(version: string, color: string) {
-    const folder = `extensions/${ID}/${version}`;
-    const engines = {metaConfiguratorApi: '^0.1.0', vue: '^3.5.0'};
-    const manifest = JSON.stringify({
+function publish(marketplace: FakeMarketplace, version: string, color: string) {
+  marketplace.publish(
+    {
       id: ID,
       name: 'Background Demo',
       version,
-      engines,
-      main: 'index.js',
+      engines: {metaConfiguratorApi: '^0.1.0', vue: '^3.5.0'},
       permissions: [],
       panels: [{id: 'main', label: 'Demo', icon: 'pi pi-palette', modes: ['dataEditor']}],
-    });
-    this.files[`${folder}/manifest.json`] = manifest;
-    this.files[`${folder}/index.js`] = code(color);
-    this.versions.unshift({
-      version,
-      manifestPath: `${folder}/manifest.json`,
-      manifestSha256: sha256(manifest),
-      codeSha256: sha256(code(color)),
-      publishedAt: '2026-12-21T10:00:00Z',
-      engines,
-    });
-    this.files['index.json'] = JSON.stringify({
-      schemaVersion: 1,
-      extensions: [{id: ID, name: 'Background Demo', versions: this.versions}],
-    });
-  }
-
-  async serve(page: Page) {
-    await page.route('**/extension-marketplace/**', route => {
-      const path = new URL(route.request().url()).pathname.split('/extension-marketplace/')[1]!;
-      const body = this.files[path];
-      const headers = {'access-control-allow-origin': '*'};
-      return body === undefined
-        ? route.fulfill({status: 404, headers})
-        : route.fulfill({body, headers});
-    });
-  }
-}
-
-async function startApp(page: Page) {
-  await openApp(page);
-  await expect(page.getByText('Select a Schema')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByText('Select a Schema')).toBeHidden();
-}
-
-async function openExtensions(page: Page) {
-  await page.getByTestId('extensions-button').click();
-  await expect(page.getByTestId(`marketplace-${ID}`)).toBeVisible();
-}
-
-async function closeExtensions(page: Page) {
-  const dialog = page.getByRole('dialog', {name: 'Extensions'});
-  await dialog.getByRole('button', {name: 'Close'}).last().click();
-  await expect(dialog).toBeHidden();
+    },
+    code(color)
+  );
 }
 
 async function showPanel(page: Page) {
@@ -88,7 +44,7 @@ async function showPanel(page: Page) {
 
 test('the same version always has the same code; new code needs an update', async ({page}) => {
   const marketplace = new FakeMarketplace();
-  marketplace.publish('1.0.0', 'yellow');
+  publish(marketplace, '1.0.0', 'yellow');
   await marketplace.serve(page);
 
   await startApp(page);
@@ -111,7 +67,7 @@ test('the same version always has the same code; new code needs an update', asyn
 
   // 1.0.1 is published: the user keeps yellow until the update is installed
   marketplace.files[`extensions/${ID}/1.0.0/index.js`] = yellow;
-  marketplace.publish('1.0.1', 'blue');
+  publish(marketplace, '1.0.1', 'blue');
   await startApp(page);
   await showPanel(page);
   await expect(page.getByText('Demo panel yellow')).toBeVisible();
@@ -126,7 +82,10 @@ test('the same version always has the same code; new code needs an update', asyn
   await page.getByTestId(`marketplace-${ID}`).getByRole('combobox').click();
   await page.getByRole('option', {name: '1.0.0'}).click();
   await page.getByTestId(`marketplace-${ID}`).getByRole('button', {name: 'Install'}).click();
-  await page.getByRole('button', {name: 'Yes'}).click();
+  await expect(page.getByTestId('extension-confirm-dialog')).toContainText(
+    'It needs no permissions.'
+  );
+  await page.getByTestId('extension-confirm-install').click();
   await expect(page.getByText('Demo panel yellow')).toBeVisible();
 
   // removing the extension also removes its panel
